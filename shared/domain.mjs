@@ -3,13 +3,13 @@ export const METHODS = ['pix', 'debit', 'credit', 'cash'];
 export const MAX_MONEY = 20_000_000;
 
 export const starterCatalog = [
-  { id: 'doce-de-leite', name: 'Churro Doce de Leite', price: 800, units: 1, category: 'churros', options: 0 },
-  { id: 'chocolate', name: 'Churro Chocolate', price: 850, units: 1, category: 'churros', options: 0 },
-  { id: 'baunilha', name: 'Churro Creme Baunilha', price: 900, units: 1, category: 'churros', options: 0 },
+  { id: 'doce-de-leite', name: 'Churro de dulce de leche', price: 800, units: 1, category: 'churros', options: 0 },
+  { id: 'chocolate', name: 'Churro de chocolate', price: 850, units: 1, category: 'churros', options: 0 },
+  { id: 'baunilha', name: 'Churro de crema de vainilla', price: 900, units: 1, category: 'churros', options: 0 },
   { id: 'nutella', name: 'Churro Nutella', price: 1000, units: 1, category: 'churros', options: 0 },
   { id: 'tradicional', name: 'Churro Tradicional', price: 700, units: 1, category: 'churros', options: 0 },
-  { id: 'promo-2', name: 'Promoção 2 Churros', price: 1500, units: 2, category: 'promos', options: 2 },
-  { id: 'promo-3', name: 'Promoção 3 Churros', price: 2000, units: 3, category: 'promos', options: 3 }
+  { id: 'promo-2', name: 'Promoción 2 Churros', price: 1500, units: 2, category: 'promos', options: 2 },
+  { id: 'promo-3', name: 'Promoción 3 Churros', price: 2000, units: 3, category: 'promos', options: 3 }
 ];
 export class DomainError extends Error {
   constructor(message, code = 'invalid-argument') {
@@ -25,11 +25,11 @@ export function identifier(value) {
   return value;
 }
 export function label(value, max = 120) {
-  requireValue(typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max, 'Preencha o texto dentro do limite.');
+  requireValue(typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max, 'Ingresá un texto dentro del límite permitido.');
   return value.trim();
 }
 export function whole(value, min = 0, max = MAX_MONEY) {
-  requireValue(Number.isSafeInteger(value) && value >= min && value <= max, 'Valor fora do intervalo permitido.');
+  requireValue(Number.isSafeInteger(value) && value >= min && value <= max, 'Importe fuera del rango permitido.');
   return value;
 }
 const reportDate = new Intl.DateTimeFormat('en-US', {
@@ -40,9 +40,9 @@ export function businessDate(ms = Date.now()) {
   return `${year}-${month}-${day}`;
 }
 export function dateId(value) {
-  requireValue(typeof value === 'string' && /^20\d\d-\d\d-\d\d$/.test(value), 'Data inválida.');
+  requireValue(typeof value === 'string' && /^20\d\d-\d\d-\d\d$/.test(value), 'Fecha inválida.');
   const time = Date.parse(value + 'T00:00:00Z');
-  requireValue(Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value, 'Data inválida.');
+  requireValue(Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value, 'Fecha inválida.');
   return value;
 }
 export function blankTotals() {
@@ -55,26 +55,26 @@ export function expectedCash(shift) {
   return shift.openingCash + shift.totals.cash + shift.totals.cashIn - shift.totals.cashOut;
 }
 export function validateProduct(input) {
-  requireValue(input && typeof input === 'object', 'Produto inválido.');
+  requireValue(input && typeof input === 'object', 'Producto inválido.');
   const { id, name, price, units, category, options } = input;
-  requireValue(['churros', 'promos', 'other'].includes(category), 'Categoria inválida.');
+  requireValue(['churros', 'promos', 'other'].includes(category), 'Categoría inválida.');
   whole(units, 0, 100);
   whole(options, 0, 10);
-  requireValue(options === 0 || (category === 'promos' && options === units), 'A promoção precisa de um sabor por churro.');
+  requireValue(options === 0 || (category === 'promos' && options === units), 'Elegí un sabor por cada churro de la promoción.');
   return { id: identifier(id), name: label(name, 70), price: whole(price, 1, 1_000_000), units, category, options };
 }
 export function priceLines(lines, catalog) {
-  requireValue(Array.isArray(lines) && lines.length > 0 && lines.length <= 60, 'Adicione de 1 a 60 itens.');
+  requireValue(Array.isArray(lines) && lines.length > 0 && lines.length <= 60, 'Agregá entre 1 y 60 artículos.');
   const products = new Map(catalog.map(product => [product.id, product]));
   let amount = 0;
   let stockUsed = 0;
   const items = lines.map(line => {
-    requireValue(line && typeof line === 'object', 'Item inválido.');
+    requireValue(line && typeof line === 'object', 'Artículo inválido.');
     const product = products.get(identifier(line.productId));
-    requireValue(product, 'Produto fora do catálogo do turno.');
+    requireValue(product, 'El producto no está en el catálogo del turno.');
     const quantity = whole(line.quantity, 1, 99);
     const flavors = line.flavors ?? [];
-    requireValue(Array.isArray(flavors) && flavors.length === product.options, 'Selecione os sabores da promoção.');
+    requireValue(Array.isArray(flavors) && flavors.length === product.options, 'Seleccioná los sabores de la promoción.');
     const options = flavors.map(flavor => {
       const selected = products.get(identifier(flavor));
       requireValue(selected?.category === 'churros' && selected.options === 0, 'Sabor inválido.');
@@ -88,7 +88,7 @@ export function priceLines(lines, catalog) {
   return { items, amount, stockUsed };
 }
 export function normalizeEvent(input, catalog) {
-  requireValue(input && typeof input === 'object', 'Operação inválida.');
+  requireValue(input && typeof input === 'object', 'Operación inválida.');
   const base = {
     id: identifier(input.id), seq: whole(input.seq, 1, 1_000_000),
     capturedAt: whole(input.capturedAt, 1, 4_102_444_800_000), kind: input.kind
@@ -96,9 +96,9 @@ export function normalizeEvent(input, catalog) {
   switch (base.kind) {
     case 'sale': {
       const priced = priceLines(input.lines, catalog);
-      requireValue(input.payments && typeof input.payments === 'object', 'Informe o pagamento.');
+      requireValue(input.payments && typeof input.payments === 'object', 'Ingresá el pago.');
       const payments = Object.fromEntries(METHODS.map(method => [method, whole(input.payments[method] ?? 0)]));
-      requireValue(Object.values(payments).reduce((a, b) => a + b, 0) === priced.amount, 'A soma dos pagamentos precisa bater com o pedido.');
+      requireValue(Object.values(payments).reduce((a, b) => a + b, 0) === priced.amount, 'La suma de los pagos debe coincidir con el total del pedido.');
       return { ...base, ...priced, payments };
     }
     case 'cash-in':
@@ -111,7 +111,7 @@ export function normalizeEvent(input, catalog) {
     case 'close':
       return { ...base, countedCash: whole(input.countedCash), reason: (input.reason ?? '') === '' ? '' : label(input.reason) };
     default:
-      throw new DomainError('Operação desconhecida.');
+      throw new DomainError('Operación desconocida.');
   }
 }
 export function postEvent(shift, event, sale) {
@@ -120,12 +120,12 @@ export function postEvent(shift, event, sale) {
   let closing = null;
   switch (event.kind) {
     case 'sale':
-      requireValue(stock >= event.stockUsed, 'Estoque insuficiente.');
+      requireValue(stock >= event.stockUsed, 'Stock insuficiente.');
       stock -= event.stockUsed;
       delta = { gross: event.amount, sold: 1, stockUsed: event.stockUsed, ...event.payments };
       break;
     case 'void':
-      requireValue(sale?.kind === 'sale' && !sale.voidedBy, 'Venda indisponível para estorno.');
+      requireValue(sale?.kind === 'sale' && !sale.voidedBy, 'Venta no disponible para anular.');
       if (event.restock) stock += sale.stockUsed;
       delta = { voided: sale.amount, refunds: 1, stockUsed: event.restock ? -sale.stockUsed : 0 };
       for (const method of METHODS) delta[method] = -sale.payments[method];
@@ -134,7 +134,7 @@ export function postEvent(shift, event, sale) {
       delta = { cashIn: event.amount };
       break;
     case 'cash-out':
-      requireValue(event.amount <= expectedCash(shift), 'A sangria excede o saldo de dinheiro.');
+      requireValue(event.amount <= expectedCash(shift), 'El retiro supera el saldo en efectivo.');
       delta = { cashOut: event.amount };
       break;
     case 'stock':
@@ -143,7 +143,7 @@ export function postEvent(shift, event, sale) {
     case 'close': {
       const expected = expectedCash(shift);
       const difference = event.countedCash - expected;
-      requireValue(!difference || event.reason, 'Justifique a diferença de caixa.');
+      requireValue(!difference || event.reason, 'Indicá el motivo de la diferencia de caja.');
       closing = { countedCash: event.countedCash, expected, difference, reason: event.reason };
       break;
     }

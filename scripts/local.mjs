@@ -37,7 +37,7 @@ try {
   const [admin, cashier, unknown] = await Promise.all([
     account('admin@churreria.test'), account('caixa@churreria.test'), account('sem-perfil@churreria.test')
   ]);
-  const adminData = { name: 'Administração', email: 'admin@churreria.test', role: 'admin', stores: [], active: true, activeShiftCount: 0 };
+  const adminData = { name: 'Administración', email: 'admin@churreria.test', role: 'admin', stores: [], active: true, activeShiftCount: 0 };
   const cashierData = { name: 'Operador de teste', email: 'caixa@churreria.test', role: 'cashier', stores: ['cachoeira'], active: true, activeShiftCount: 0 };
   const terminal = name => ({ name, stock: 120, active: true, activeShiftId: null, installationId: null, operatorUid: null });
   const seedPath = join(scratch, 'fixtures.sql');
@@ -47,9 +47,9 @@ try {
     INSERT INTO records (kind, group_id, id, value) VALUES
        ('user', '', '${admin}', ${sql(adminData)}),
        ('user', '', '${cashier}', ${sql(cashierData)}),
-       ('terminal', 'ingleses', 'caixa-android', ${sql(terminal('Caixa Android'))}),
-       ('terminal', 'cachoeira', 'caixa-tablet', ${sql(terminal('Caixa Tablet'))}),
-       ('terminal', 'ingleses', 'caixa-iphone', ${sql(terminal('Caixa iPhone'))});
+       ('terminal', 'ingleses', 'caixa-android', ${sql(terminal('Caja Android'))}),
+       ('terminal', 'cachoeira', 'caixa-tablet', ${sql(terminal('Caja Tablet'))}),
+       ('terminal', 'ingleses', 'caixa-iphone', ${sql(terminal('Caja iPhone'))});
   `);
   run(['d1', 'execute', 'DB', ...localD1, '--file', seedPath]);
   worker = spawn(wrangler, launch, { env, stdio: 'inherit' });

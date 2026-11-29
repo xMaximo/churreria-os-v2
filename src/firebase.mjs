@@ -19,7 +19,7 @@ async function requestJson(url, options, timeoutMs) {
     throw serviceError(data.error?.code ?? 'unavailable', data.error?.message);
   } catch (error) {
     if (error.code?.startsWith?.('api/')) throw error;
-    throw serviceError('unavailable', 'Não foi possível conectar ao servidor.');
+    throw serviceError('unavailable', 'No se pudo conectar con el servidor.');
   } finally {
     clearTimeout(timeout);
   }
@@ -46,7 +46,7 @@ export async function connect() {
   let notify = () => {};
   const call = name => async data => {
     const account = auth.currentUser;
-    if (!account && !employee) throw serviceError('unauthenticated', 'Entre com sua conta.');
+    if (!account && !employee) throw serviceError('unauthenticated', 'Ingresá con tu cuenta.');
     const token = account ? await account.getIdToken() : employee.token;
     const response = await requestJson('/api/' + name, {
       method: 'POST',
@@ -88,14 +88,14 @@ export function transient(error) {
     'network-request-failed'].includes(error?.code?.split('/').at(-1)) || !navigator.onLine;
 }
 export function errorText(error) {
-  if (error?.code === 'api/resource-exhausted') return 'Muitas tentativas. Aguarde cinco minutos.';
+  if (error?.code === 'api/resource-exhausted') return 'Demasiados intentos. Esperá cinco minutos.';
   const translations = {
-    'auth/invalid-credential': 'E-mail ou senha incorretos.',
-    'auth/invalid-email': 'Informe um e-mail válido.',
-    'auth/too-many-requests': 'Muitas tentativas. Aguarde antes de tentar novamente.',
-    'auth/user-disabled': 'A conta está desativada.',
-    'api/unauthenticated': 'A sessão precisa ser renovada. Entre novamente nesta conta.'
+    'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+    'auth/invalid-email': 'Ingresá un correo válido.',
+    'auth/too-many-requests': 'Demasiados intentos. Esperá antes de volver a intentar.',
+    'auth/user-disabled': 'La cuenta está desactivada.',
+    'api/unauthenticated': 'La sesión venció. Volvé a ingresar con esta cuenta.'
   };
-  if (transient(error)) return 'Não foi possível conectar ao servidor. Tente novamente quando a conexão voltar.';
-  return translations[error?.code] ?? error?.message ?? 'Não foi possível concluir a operação.';
+  if (transient(error)) return 'No se pudo conectar con el servidor. Volvé a intentar cuando vuelva la conexión.';
+  return translations[error?.code] ?? error?.message ?? 'No se pudo completar la operación.';
 }

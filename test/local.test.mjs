@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as local from '../src/local.mjs';
 import { blankTotals, starterCatalog } from '../shared/domain.mjs';
 
-test('fila durável, exclusão mútua, estorno e fechamento ordenado', async () => {
+test('fila durável, exclusão mútua, anulación e cierre ordenado', async () => {
   const uid = 'cashier';
   const { installationId } = await local.storageReady();
   const options = await Promise.all([local.startIntent(uid, 'unit', 'counter', 3000), local.startIntent(uid, 'unit', 'other', 0)]);
@@ -21,12 +21,12 @@ test('fila durável, exclusão mútua, estorno e fechamento ordenado', async () 
   assert.equal(sale.id, current.draft.id);
   assert.equal((await local.state()).draft, null);
   await local.queue(uid, { kind: 'void', saleId: sale.id, reason: 'teste', restock: true });
-  await assert.rejects(() => local.queue(uid, { kind: 'void', saleId: sale.id, reason: 'teste' }), /estorno/);
+  await assert.rejects(() => local.queue(uid, { kind: 'void', saleId: sale.id, reason: 'teste' }), /anular/);
   await local.queue(uid, { kind: 'close', countedCash: 3000, reason: '' });
-  await assert.rejects(() => local.queue(uid, { kind: 'stock', count: 10, reason: 'teste' }), /fechamento/);
+  await assert.rejects(() => local.queue(uid, { kind: 'stock', count: 10, reason: 'teste' }), /cierre/);
   assert.equal(await local.nextPending('other'), null);
   const first = await local.nextPending(uid);
-  await assert.rejects(() => local.acknowledge(uid, first.shift.id, { id: first.entry.id, seq: 2, recordedAt: 1 }), /incompatível/);
+  await assert.rejects(() => local.acknowledge(uid, first.shift.id, { id: first.entry.id, seq: 2, recordedAt: 1 }), /incompatible/);
   for (const expected of ['sale', 'void', 'close']) {
     const { shift, entry } = await local.nextPending(uid);
     assert.equal(entry.raw.kind, expected);

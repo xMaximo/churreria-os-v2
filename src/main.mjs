@@ -44,8 +44,8 @@ function draw() {
     tendered = '';
   }
   const isAdmin = session?.user.role === 'admin';
-  const nav = active ? [['sale', 'Venda'], ['cash', 'Caixa'], ['history', 'Histórico']] : [['sale', 'Turno']];
-  if (isAdmin) nav.push(['admin', 'Administração']);
+  const nav = active ? [['sale', 'Venta'], ['cash', 'Caja'], ['history', 'Historial']] : [['sale', 'Turno']];
+  if (isAdmin) nav.push(['admin', 'Administración']);
   const focused = document.activeElement;
   const searchActive = focused?.id === 'product-search';
   const openStoreActive = focused?.id === 'open-store';
@@ -108,7 +108,7 @@ async function context() {
   } catch (error) {
     if (user?.uid === uid && uid.startsWith('employee-') && error.code === 'api/unauthenticated') {
       await api.logout();
-      message('Entre novamente com seu PIN.');
+      message('Volvé a ingresar con tu PIN.');
     } else if (user?.uid === uid) loadingError = errorText(error);
   }
   if (user?.uid === uid) draw();
@@ -124,7 +124,7 @@ async function sendOpening() {
     await local.resumeShift(uid, opened);
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     openingRetryAt = 0;
-    message('Turno aberto.');
+    message('Turno abierto.');
   } catch (error) {
     openingRetryAt = Date.now() + 30_000;
     if (!transient(error) && error.code !== 'api/unauthenticated') {
@@ -182,7 +182,7 @@ async function act(operation) {
 }
 function modalForm(title, body, submit, handler) {
   modal = handler;
-  dialog.innerHTML = `<form data-form="modal"><div class="modal-heading"><h2>${esc(title)}</h2><button type="button" class="quiet" data-action="dismiss" aria-label="Fechar">✕</button></div>
+  dialog.innerHTML = `<form data-form="modal"><div class="modal-heading"><h2>${esc(title)}</h2><button type="button" class="quiet" data-action="dismiss" aria-label="Cerrar">✕</button></div>
     <div class="modal-body">${body}</div><p class="modal-error" role="alert"></p>
     ${submit ? `<div class="button-row"><button class="primary" type="submit">${esc(submit)}</button><button class="quiet" type="button" data-action="dismiss">Cancelar</button></div>` : ''}</form>`;
   if (!dialog.open) dialog.showModal();
@@ -205,7 +205,7 @@ async function saveOperation(payload) {
   const event = await local.queue(user.uid, payload);
   if (event.kind === 'sale') lastSale = event;
   await refresh();
-  if (event.kind !== 'sale') message(event.kind === 'close' ? 'Fechamento guardado no aparelho.' : 'Operação guardada no aparelho.');
+  if (event.kind !== 'sale') message(event.kind === 'close' ? 'Cierre guardado en el dispositivo.' : 'Operación guardada en el dispositivo.');
   sideTask(flush());
   return event;
 }
@@ -214,7 +214,7 @@ async function addProduct(id, flavors, expectedRevision = register.revision) {
   const existing = lines.find(line => line.productId === id && JSON.stringify(line.flavors) === JSON.stringify(flavors));
   if (existing) existing.quantity++;
   else lines.push({ productId: id, quantity: 1, flavors });
-  requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Estoque insuficiente para este pedido.');
+  requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Stock insuficiente para este pedido.');
   await local.updateDraft(user.uid, expectedRevision, lines);
   await refresh();
 }
@@ -236,7 +236,7 @@ async function loadAdmin() {
 async function mutate(data) {
   await api.admin(data);
   closeModal();
-  message('Alteração salva.');
+  message('Cambio guardado.');
   await loadAdmin();
   await context();
 }
@@ -258,7 +258,7 @@ const clicks = {
   'jump-order': () => document.querySelector('#pedido')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   'logout': async () => {
     const current = await local.state();
-    requireValue(current.shift?.uid !== user.uid && current.intent?.uid !== user.uid, 'Sincronize e feche o turno antes de sair.');
+    requireValue(current.shift?.uid !== user.uid && current.intent?.uid !== user.uid, 'Sincronizá y cerrá el turno antes de salir.');
     await api.logout();
   },
   'navigate': async ({ id }) => {
@@ -268,11 +268,11 @@ const clicks = {
     else draw();
     window.scrollTo(0, 0);
   },
-  'reset-password': () => modalForm('Redefinir senha', '<label>E-mail<input name="email" type="email" autocomplete="email" required></label>', 'Enviar instruções', async data => {
+  'reset-password': () => modalForm('Restablecer contraseña', '<label>Correo electrónico<input name="email" type="email" autocomplete="email" required></label>', 'Enviar instrucciones', async data => {
     try { await api.reset(data.get('email').trim()); }
     catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
     closeModal();
-    message('Se houver uma conta para este e-mail, as instruções serão enviadas.');
+    message('Si hay una cuenta con ese correo, recibirás las instrucciones.');
   }),
   'category': ({ id }) => { category = id; draw(); },
   'payment': ({ id }) => { payment = id; draw(); },
@@ -283,7 +283,7 @@ const clicks = {
     if (!lines[index]) return;
     lines[index].quantity += Number(delta);
     if (!lines[index].quantity) lines.splice(index, 1);
-    if (lines.length) requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Estoque insuficiente para este pedido.');
+    if (lines.length) requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Stock insuficiente para este pedido.');
     await local.updateDraft(user.uid, register.revision, lines);
     await refresh();
   },
@@ -293,14 +293,14 @@ const clicks = {
     const revision = register.revision;
     const flavors = shift().catalog.filter(entry => entry.category === 'churros' && !entry.options);
     modalForm(product.name, Array.from({ length: product.options }, (_, index) =>
-      `<label>Sabor ${index + 1}<select name="flavor" aria-label="Sabor ${index + 1}" required>${option('', 'Selecione')}${flavors.map(f => option(f.id, f.name)).join('')}</select></label>`).join(''), 'Adicionar ao pedido',
+      `<label>Sabor ${index + 1}<select name="flavor" aria-label="Sabor ${index + 1}" required>${option('', 'Seleccioná')}${flavors.map(f => option(f.id, f.name)).join('')}</select></label>`).join(''), 'Agregar al pedido',
     async data => { await addProduct(id, data.getAll('flavor'), revision); closeModal(); });
   },
-  'last-sale': () => modalForm('Comprovante de venda', receipt(lastSale, shift(), !!selectedSale()?.recordedAt)),
+  'last-sale': () => modalForm('Comprobante de venta', receipt(lastSale, shift(), !!selectedSale()?.recordedAt)),
   'last-close': () => {
     const closed = register.lastClose;
     if (closed?.uid !== user.uid) return;
-    modalForm('Fechamento de turno', `<p>${esc(closed.storeName)} · ${esc(closed.terminalName)}</p>${closingDetails(closed.closing)}
+    modalForm('Cierre de turno', `<p>${esc(closed.storeName)} · ${esc(closed.terminalName)}</p>${closingDetails(closed.closing)}
       <button type="button" class="secondary" data-action="print">Imprimir</button>`);
   },
   'history-more': async () => { historyLimit += 50; await refresh(); },
@@ -316,24 +316,24 @@ const clicks = {
   'void': ({ id }) => {
     const row = localRows.find(item => item.id === id);
     if (!row) return;
-    modalForm('Estornar venda', `<p>${brl(row.display.amount)} · Confira o reembolso antes de confirmar.</p>${reasonField()}
-      <label class="check"><input type="checkbox" name="restock">Devolver os churros ao estoque</label>`, 'Registrar estorno', async data => {
+    modalForm('Anular venta', `<p>${brl(row.display.amount)} · Verificá el reembolso antes de confirmar.</p>${reasonField()}
+      <label class="check"><input type="checkbox" name="restock">Devolver los churros al stock</label>`, 'Registrar anulación', async data => {
       await saveOperation({ kind: 'void', saleId: id, reason: data.get('reason'), restock: data.has('restock') });
       closeModal();
     });
   },
   'stock': () => {
     const { stock, nextSeq } = shift();
-    modalForm('Contar estoque', numberInput('count', 'Churros disponíveis', stock) + reasonField(), 'Salvar contagem', async data => {
+    modalForm('Contar stock', numberInput('count', 'Churros disponibles', stock) + reasonField(), 'Guardar recuento', async data => {
       await saveOperation({ kind: 'stock', count: Number(data.get('count')), reason: data.get('reason'), expectedSeq: nextSeq });
       closeModal();
     });
   },
   'close': () => {
     const active = shift();
-    modalForm('Contar e fechar turno', `<p>Saldo esperado em dinheiro <strong>${brl(expectedCash(active))}</strong></p>` +
-      moneyInput('amount', 'Dinheiro contado') + reasonField(false) + '<p>Informe o motivo se houver diferença. Esta ação encerra as vendas neste aparelho.</p>',
-    'Confirmar fechamento', async data => {
+    modalForm('Contar y cerrar turno', `<p>Saldo esperado en efectivo <strong>${brl(expectedCash(active))}</strong></p>` +
+      moneyInput('amount', 'Efectivo contado') + reasonField(false) + '<p>Si hay una diferencia, indicá el motivo. Esta acción cierra las ventas en este dispositivo.</p>',
+    'Confirmar cierre', async data => {
       await saveOperation({ kind: 'close', countedCash: parseMoney(data.get('amount')), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
       closeModal();
     });
@@ -343,8 +343,8 @@ const clicks = {
     if (!active) return;
     const limit = active.nextSeq - active.acknowledged - 1;
     const rows = await local.history(active.id, active.nextSeq, limit);
-    requireValue(rows.length === limit, 'A fila local está incompleta.');
-    download(`fila-${active.id}.json`, 'application/json', JSON.stringify({ version: 1,
+    requireValue(rows.length === limit, 'La cola de envío local está incompleta.');
+    download(`cola-${active.id}.json`, 'application/json', JSON.stringify({ version: 1,
       installationId: active.installationId, storeId: active.storeId, shiftId: active.id, uid: active.uid,
       acknowledged: active.acknowledged, events: rows.reverse().map(row => row.raw) }, null, 2));
   },
@@ -354,20 +354,20 @@ const clicks = {
   'edit-employee': ({ id }) => {
     const employee = admin.data.users.find(person => person.uid === id);
     const uid = id || 'employee-' + crypto.randomUUID();
-    modalForm(employee ? 'Editar operador com PIN' : 'Cadastrar operador com PIN', `
-      <label>Nome<input name="firstName" maxlength="35" value="${esc(employee?.firstName)}" required></label>
-      <label>Sobrenome<input name="lastName" maxlength="34" value="${esc(employee?.lastName)}" required></label>
-      <label>Unidade<select name="storeId" required><option value="">Selecione</option>${admin.data.stores.filter(store => store.active)
+    modalForm(employee ? 'Editar empleado con PIN' : 'Crear empleado con PIN', `
+      <label>Nombre<input name="firstName" maxlength="35" value="${esc(employee?.firstName)}" required></label>
+      <label>Apellido<input name="lastName" maxlength="34" value="${esc(employee?.lastName)}" required></label>
+      <label>Local<select name="storeId" required><option value="">Seleccioná</option>${admin.data.stores.filter(store => store.active)
         .map(store => option(store.id, store.name, employee?.stores[0] === store.id)).join('')}</select></label>
-      <label>PIN pessoal<input name="pin" readonly></label>
-      <button class="secondary" type="button" data-action="generate-pin">${employee ? 'Gerar um novo PIN' : 'Gerar PIN'}</button>
-      <label class="check"><input type="checkbox" name="active"${employee?.active === false && !employee.pending ? '' : ' checked'}>Conta ativa</label>`, 'Salvar operador',
+      <label>PIN personal<input name="pin" readonly></label>
+      <button class="secondary" type="button" data-action="generate-pin">${employee ? 'Generar un nuevo PIN' : 'Generar PIN'}</button>
+      <label class="check"><input type="checkbox" name="active"${employee?.active === false && !employee.pending ? '' : ' checked'}>Cuenta activa</label>`, 'Guardar operador',
     async data => {
       const pin = data.get('pin');
-      requireValue(employee || pin, 'Gere um PIN para o operador.');
+      requireValue(employee || pin, 'Generá un PIN para el empleado.');
       await mutate({ action: 'employee', uid, firstName: data.get('firstName'), lastName: data.get('lastName'),
         storeId: data.get('storeId'), active: data.has('active'), pin });
-      if (pin) modalForm('PIN do operador', `<p>Compartilhe este PIN somente com o operador.</p><label>PIN pessoal<input readonly value="${esc(pin)}"></label>`, 'Concluir', closeModal);
+      if (pin) modalForm('PIN del empleado', `<p>Compartí este PIN solo con el empleado.</p><label>PIN personal<input readonly value="${esc(pin)}"></label>`, 'Finalizar', closeModal);
     });
   },
   'export-report': () => download(`churreria-${admin.date}.csv`, 'text/csv;charset=utf-8', reportCsv(admin.date, admin.data.stores)),
@@ -388,24 +388,24 @@ const clicks = {
     await loadEvents(selected);
   },
   'admin-events-more': () => loadEvents(admin.events),
-  'rename-store': ({ id }) => modalForm('Editar unidade',
-    `<label>Nome<input name="name" maxlength="70" required value="${esc(currentStore(id).name)}"></label>`, 'Salvar',
+  'rename-store': ({ id }) => modalForm('Editar local',
+    `<label>Nombre<input name="name" maxlength="70" required value="${esc(currentStore(id).name)}"></label>`, 'Guardar',
     data => mutate({ action: 'store', storeId: id, name: data.get('name') })),
-  'edit-user': ({ id }) => modalForm(id ? 'Editar acesso' : 'Conceder acesso', userFields(admin.data.users.find(person => person.uid === id), admin.data.stores), 'Salvar acesso',
+  'edit-user': ({ id }) => modalForm(id ? 'Editar acceso' : 'Dar acceso', userFields(admin.data.users.find(person => person.uid === id), admin.data.stores), 'Guardar acceso',
     data => mutate({ action: 'user', uid: data.get('uid'), name: data.get('name'), email: data.get('email'), role: data.get('role'), active: data.has('active'), stores: data.getAll('store') })),
   'edit-terminal': ({ id, store }) => {
     const item = currentStore(store).terminals.find(terminal => terminal.id === id);
-    modalForm(id ? 'Editar caixa' : 'Adicionar caixa', `<label>Nome<input name="name" maxlength="70" required value="${esc(item?.name)}"></label>
-      <label class="check"><input type="checkbox" name="active"${item?.active === false ? '' : ' checked'}>Caixa ativo</label>
-      ${item?.installationId ? '<label class="check"><input type="checkbox" name="unbind">Desvincular aparelho atual</label>' : ''}`, 'Salvar caixa',
+    modalForm(id ? 'Editar caja' : 'Agregar caja', `<label>Nombre<input name="name" maxlength="70" required value="${esc(item?.name)}"></label>
+      <label class="check"><input type="checkbox" name="active"${item?.active === false ? '' : ' checked'}>Caja activa</label>
+      ${item?.installationId ? '<label class="check"><input type="checkbox" name="unbind">Desvincular dispositivo actual</label>' : ''}`, 'Guardar caja',
     data => mutate({ action: 'terminal', storeId: store, terminalId: id ?? crypto.randomUUID(), name: data.get('name'), active: data.has('active'), unbind: data.has('unbind') }));
   },
-  'starter-catalog': ({ store }) => modalForm('Catálogo base', '<p>O catálogo base usa os preços padrão do sistema anterior. Confira os valores desta unidade antes de abrir o turno.</p>' +
+  'starter-catalog': ({ store }) => modalForm('Catálogo base', '<p>El catálogo base usa los precios del sistema anterior. Revisá los precios de este local antes de abrir el turno.</p>' +
     `<ul class="list">${starterCatalog.map(product => `<li>${esc(product.name)} <strong>${brl(product.price)}</strong></li>`).join('')}</ul>`, 'Usar catálogo base',
     () => mutate({ action: 'catalog', storeId: store, catalog: starterCatalog, revision: currentStore(store).catalogRevision })),
   'edit-product': ({ id, store }) => {
     const { catalog: saved, catalogRevision: revision } = currentStore(store);
-    modalForm(id ? 'Editar produto' : 'Adicionar produto', productFields(saved.find(product => product.id === id)), 'Salvar produto', data => {
+    modalForm(id ? 'Editar producto' : 'Agregar producto', productFields(saved.find(product => product.id === id)), 'Guardar producto', data => {
       let catalog;
       if (data.has('remove')) catalog = saved.filter(product => product.id !== id);
       else {
@@ -418,7 +418,7 @@ const clicks = {
   }
 };
 for (const kind of ['cash-in', 'cash-out']) {
-  clicks[kind] = () => modalForm('Registrar ' + actionName[kind].toLowerCase(), moneyInput('amount', 'Valor em dinheiro') + reasonField(),
+  clicks[kind] = () => modalForm('Registrar ' + actionName[kind].toLowerCase(), moneyInput('amount', 'Importe en efectivo') + reasonField(),
     'Registrar', async data => {
       await saveOperation({ kind, amount: parseMoney(data.get('amount')), reason: data.get('reason') });
       closeModal();
@@ -435,17 +435,17 @@ const forms = {
   login: async data => { await api.login(data.get('email').trim(), data.get('password')); },
   'login-pin': async data => { await api.loginPin(data.get('pin')); },
   open: async data => {
-    requireValue(navigator.onLine, 'Conecte o aparelho para abrir o turno.');
+    requireValue(navigator.onLine, 'Conectá el dispositivo para abrir el turno.');
     await local.startIntent(user.uid, data.get('storeId'), data.get('terminalId'), parseMoney(data.get('openingCash')));
     await refresh();
     await sendOpening();
   },
   sale: async (_, form) => {
     const active = priced();
-    requireValue(active && draft().id === form.dataset.draft, 'O pedido mudou. Confira o carrinho.');
+    requireValue(active && draft().id === form.dataset.draft, 'El pedido cambió. Revisá el carrito.');
     const payments = payment === 'split' ? Object.fromEntries(METHODS.map(method => [method, parseMoney(split[method], true)]))
       : { [payment]: active.amount };
-    if (payment === 'cash' && tendered.trim()) requireValue(parseMoney(tendered) >= active.amount, 'O dinheiro recebido é menor que o total.');
+    if (payment === 'cash' && tendered.trim()) requireValue(parseMoney(tendered) >= active.amount, 'El efectivo recibido es menor que el total.');
     await saveOperation({ kind: 'sale', draftId: draft().id, revision: register.revision, payments });
   },
   modal: data => modal?.(data)
@@ -480,8 +480,8 @@ document.addEventListener('input', event => {
   if (target.name === 'tendered') {
     tendered = target.value;
     const output = document.querySelector('#change-value');
-    try { output.textContent = 'Troco ' + brl(Math.max(0, parseMoney(tendered, true) - (priced()?.amount ?? 0))); }
-    catch { output.textContent = 'Troco —'; }
+    try { output.textContent = 'Vuelto ' + brl(Math.max(0, parseMoney(tendered, true) - (priced()?.amount ?? 0))); }
+    catch { output.textContent = 'Vuelto —'; }
   } else if (METHODS.includes(target.name)) split[target.name] = target.value;
 });
 document.addEventListener('change', event => {
@@ -520,7 +520,7 @@ async function init() {
     register = await local.storageReady();
     api = await connect();
     if (!api) {
-      app.innerHTML = boot('Firebase ainda não configurado', true);
+      app.innerHTML = boot('Falta configurar Firebase', true);
       return;
     }
     api.watch(async account => {
@@ -543,7 +543,7 @@ async function init() {
       await sideTask(flush());
     });
   } catch {
-    app.innerHTML = boot('Não foi possível abrir o armazenamento local', true);
+    app.innerHTML = boot('No se pudo abrir el almacenamiento local', true);
   }
 }
 init();

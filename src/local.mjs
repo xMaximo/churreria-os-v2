@@ -28,7 +28,7 @@ async function readWrite(mode, operation) {
   catch { tx = db.transaction(['meta', 'events'], mode); }
   const finished = new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
-    tx.onabort = () => reject(tx.error ?? new Error('O armazenamento local interrompeu a operação.'));
+    tx.onabort = () => reject(tx.error ?? new Error('El almacenamiento local interrumpió la operación.'));
   });
   finished.catch(() => {});
   try {
@@ -67,9 +67,9 @@ export function storageReady() {
 export function startIntent(uid, storeId, terminalId, openingCash) {
   return write(async meta => {
     const current = await value(meta.get(KEY));
-    requireValue(!current.shift, 'Este aparelho já tem um turno aberto.');
+    requireValue(!current.shift, 'Este dispositivo ya tiene un turno abierto.');
     if (current.intent) {
-      requireValue(current.intent.uid === uid, 'A abertura pendente pertence a outra conta.');
+      requireValue(current.intent.uid === uid, 'La apertura pendiente pertenece a otra cuenta.');
       return current.intent;
     }
     current.intent = { uid, storeId, terminalId, openingCash: whole(openingCash),
@@ -91,9 +91,9 @@ export function resumeShift(uid, shift) {
     const current = await value(meta.get(KEY));
     if (current.shift?.id === shift.id) return;
     if (current.lastClose?.id === shift.id && shift.status === 'closed') return;
-    requireValue(shift.uid === uid && shift.installationId === current.installationId, 'Turno vinculado a outro aparelho.');
-    requireValue(!current.shift && (!current.intent || current.intent.shiftId === shift.id), 'Há um turno local diferente.');
-    requireValue(shift.nextSeq === 1 && shift.status === 'open', 'Há operações no servidor. Procure a administração para conciliar este turno.');
+    requireValue(shift.uid === uid && shift.installationId === current.installationId, 'Turno vinculado a otro dispositivo.');
+    requireValue(!current.shift && (!current.intent || current.intent.shiftId === shift.id), 'Hay otro turno en este dispositivo.');
+    requireValue(shift.nextSeq === 1 && shift.status === 'open', 'Hay operaciones en el servidor. Contactá a administración para conciliar este turno.');
     current.shift = { ...shift, acknowledged: 0, pendingClose: false, error: null };
     current.draft = null;
     current.intent = null;
@@ -102,20 +102,20 @@ export function resumeShift(uid, shift) {
   });
 }
 function ownShift(current, uid) {
-  requireValue(current.shift && current.shift.uid === uid, 'Abra o turno para continuar.');
+  requireValue(current.shift && current.shift.uid === uid, 'Abrí el turno para continuar.');
   return current.shift;
 }
 function writableShift(current, uid) {
   const shift = ownShift(current, uid);
-  requireValue(!shift.pendingClose, 'O fechamento já está na fila.');
-  requireValue(!shift.error, 'Resolva a pendência de sincronização antes de continuar.');
+  requireValue(!shift.pendingClose, 'El cierre ya está en la cola de envío.');
+  requireValue(!shift.error, 'Resolvé la sincronización pendiente antes de continuar.');
   return shift;
 }
 export function updateDraft(uid, revision, lines) {
   return write(async meta => {
     const current = await value(meta.get(KEY));
     writableShift(current, uid);
-    requireValue(revision === current.revision, 'O pedido mudou em outra aba. Confira e tente novamente.');
+    requireValue(revision === current.revision, 'El pedido cambió en otra pestaña. Revisalo y volvé a intentar.');
     current.draft = lines.length ? { id: current.draft?.id ?? crypto.randomUUID(), lines } : null;
     current.revision++;
     await value(meta.put(current, KEY));
@@ -127,12 +127,12 @@ export function queue(uid, payload) {
     const shift = writableShift(current, uid);
     const { kind } = payload;
     if (payload.expectedSeq !== undefined) {
-      requireValue(payload.expectedSeq === shift.nextSeq, 'O turno mudou em outra aba. Confira os valores e abra a operação novamente.');
+      requireValue(payload.expectedSeq === shift.nextSeq, 'El turno cambió en otra pestaña. Revisá los importes y volvé a abrir la operación.');
     }
     if (kind === 'sale') {
-      requireValue(current.draft?.id === payload.draftId && current.revision === payload.revision, 'Pedido já registrado ou alterado. Confira o carrinho.');
+      requireValue(current.draft?.id === payload.draftId && current.revision === payload.revision, 'El pedido ya se registró o se modificó. Revisá el carrito.');
     } else if (kind === 'close') {
-      requireValue(!current.draft, 'Finalize ou limpe o pedido para fechar o turno.');
+      requireValue(!current.draft, 'Completá o vaciá el pedido antes de cerrar el turno.');
     }
     const raw = {
       ...payload, id: kind === 'sale' ? current.draft.id : crypto.randomUUID(),
@@ -167,7 +167,7 @@ export function nextPending(uid) {
     const shift = current?.shift;
     if (!shift || shift.uid !== uid || shift.acknowledged + 1 >= shift.nextSeq) return null;
     const entry = await value(events.get([shift.id, shift.acknowledged + 1]));
-    requireValue(entry, 'A sequência local está incompleta. Procure a administração.');
+    requireValue(entry, 'La secuencia local está incompleta. Contactá a administración.');
     return { shift, entry };
   });
 }
@@ -178,7 +178,7 @@ export function acknowledge(uid, shiftId, receipt) {
     if (shift?.uid !== uid || shift.id !== shiftId || receipt.seq <= shift.acknowledged) return;
     const entry = await value(events.get([shift.id, receipt.seq]));
     requireValue(entry?.id === receipt.id && receipt.seq === shift.acknowledged + 1 &&
-      Number.isFinite(receipt.recordedAt), 'Confirmação do servidor incompatível.');
+      Number.isFinite(receipt.recordedAt), 'La confirmación del servidor es incompatible.');
     entry.recordedAt = receipt.recordedAt;
     await value(events.put(entry));
     Object.assign(shift, { acknowledged: receipt.seq, error: null });

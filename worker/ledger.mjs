@@ -13,8 +13,8 @@ function eventKey(store, shift, id) { return ['event', `${store}/${shift}`, iden
 
 export async function profile(read, uid, storeId) {
   const user = await read(profileKey(uid));
-  requireValue(user?.active && ['admin', 'cashier'].includes(user.role), 'Conta sem acesso ao sistema.', 'permission-denied');
-  requireValue(!storeId || user.role === 'admin' || user.stores.includes(storeId), 'Sem acesso a esta unidade.', 'permission-denied');
+  requireValue(user?.active && ['admin', 'cashier'].includes(user.role), 'Cuenta sin acceso al sistema.', 'permission-denied');
+  requireValue(!storeId || user.role === 'admin' || user.stores.includes(storeId), 'Sin acceso a este local.', 'permission-denied');
   return user;
 }
 
@@ -67,15 +67,15 @@ export async function openShift(db, uid, input) {
     if (existing) {
       requireValue(existing.uid === uid && existing.installationId === installationId &&
         existing.terminalId === terminalId && existing.openingCash === openingCash,
-      'A abertura já existe com outros dados.', 'already-exists');
+      'La apertura ya existe con otros datos.', 'already-exists');
       return existing;
     }
-    requireValue(!user.pinDigest || terminalId === 'caixa-01', 'Sem acesso a este caixa.', 'permission-denied');
-    requireValue(shop?.active && terminal?.active, 'Unidade ou caixa indisponível.', 'failed-precondition');
-    requireValue(!device?.active && !terminal.activeShiftId, 'Já existe um turno nesse caixa ou aparelho.', 'failed-precondition');
+    requireValue(!user.pinDigest || terminalId === 'caixa-01', 'Sin acceso a esta caja.', 'permission-denied');
+    requireValue(shop?.active && terminal?.active, 'Local o caja no disponible.', 'failed-precondition');
+    requireValue(!device?.active && !terminal.activeShiftId, 'Ya hay un turno en esa caja o dispositivo.', 'failed-precondition');
     requireValue(!terminal.installationId || terminal.installationId === installationId,
-      'Caixa vinculado a outro aparelho.', 'failed-precondition');
-    requireValue(Array.isArray(shop.catalog) && shop.catalog.length > 0, 'Cadastre o catálogo antes de abrir o turno.', 'failed-precondition');
+      'Caja vinculada a otro dispositivo.', 'failed-precondition');
+    requireValue(Array.isArray(shop.catalog) && shop.catalog.length > 0, 'Cargá el catálogo antes de abrir el turno.', 'failed-precondition');
     const shift = {
       id: shiftId, storeId, storeName: shop.name, terminalId, terminalName: terminal.name,
       date, uid, operator: user.name, installationId, status: 'open', openedAt: now,
@@ -103,23 +103,23 @@ export async function record(db, uid, input) {
   const deviceRow = deviceKey(input.installationId);
   return atomic(db, async tx => {
     const [user, shift] = await Promise.all([profile(tx.get, uid, storeId), tx.get(shiftRow)]);
-    requireValue(shift?.uid === uid && shift.installationId === deviceRow[2], 'Turno indisponível neste aparelho.', 'permission-denied');
+    requireValue(shift?.uid === uid && shift.installationId === deviceRow[2], 'Turno no disponible en este dispositivo.', 'permission-denied');
     const event = normalizeEvent(input.event, shift.catalog);
     const signature = await fingerprint(event);
     const operation = eventKey(storeId, shift.id, event.id);
     const existing = await tx.get(operation);
     if (existing) {
-      requireValue(existing.fingerprint === signature, 'Identificador já usado com outros dados.', 'already-exists');
+      requireValue(existing.fingerprint === signature, 'Identificador ya usado con otros datos.', 'already-exists');
       return { id: event.id, seq: event.seq, recordedAt: existing.recordedAt };
     }
-    requireValue(shift.status === 'open', 'O servidor já encerrou este turno.', 'failed-precondition');
-    requireValue(shift.nextSeq === event.seq, 'A sequência do aparelho precisa de conciliação.', 'failed-precondition');
+    requireValue(shift.status === 'open', 'El servidor ya cerró este turno.', 'failed-precondition');
+    requireValue(shift.nextSeq === event.seq, 'Es necesario conciliar la secuencia del dispositivo.', 'failed-precondition');
     const dayRow = dateKey(storeId, shift.date);
     const terminalRow = terminalKey(storeId, shift.terminalId);
     const saleRow = event.kind === 'void' ? eventKey(storeId, shift.id, event.saleId) : null;
     const [daily, terminal, device, sale] = await tx.getAll(dayRow, terminalRow, deviceRow, ...(saleRow ? [saleRow] : []));
     requireValue(terminal?.activeShiftId === shift.id && device?.active?.shiftId === shift.id && device.active.storeId === storeId,
-      'O vínculo do turno precisa de conciliação.', 'failed-precondition');
+      'Es necesario conciliar la vinculación del turno.', 'failed-precondition');
     const day = daily ?? emptyDay(shift.date);
     const now = Date.now();
     const { stock, totals, delta, closing } = postEvent(shift, event, sale);

@@ -6,10 +6,10 @@ import { atomic, get } from './storage.mjs';
 const encoder = new TextEncoder();
 const issuer = 'churreria-pin';
 const pinKey = digest => ['pin', '', digest];
-const invalidPin = 'PIN incorreto ou conta inativa.';
+const invalidPin = 'PIN incorrecto o cuenta inactiva.';
 
 function secret(env) {
-  requireValue(env.POS_PIN_SECRET?.length >= 43, 'Acesso por PIN indisponível.', 'unavailable');
+  requireValue(env.POS_PIN_SECRET?.length >= 43, 'Acceso por PIN no disponible.', 'unavailable');
   return encoder.encode(env.POS_PIN_SECRET);
 }
 
@@ -26,7 +26,7 @@ export async function pinLogin(env, request, pin) {
   const attempt = await env.DB.prepare(`INSERT INTO pin_attempts (bucket, window, attempts) VALUES (?, ?, 1)
     ON CONFLICT (bucket) DO UPDATE SET attempts = CASE WHEN window = excluded.window THEN min(attempts + 1, 13) ELSE 1 END,
     window = excluded.window RETURNING attempts`).bind(bucket, Math.floor(now / 300)).first();
-  requireValue(attempt.attempts <= 12, 'Muitas tentativas. Aguarde cinco minutos.', 'resource-exhausted');
+  requireValue(attempt.attempts <= 12, 'Demasiados intentos. Esperá cinco minutos.', 'resource-exhausted');
   requireValue(typeof pin === 'string' && /^\d{8}$/.test(pin), invalidPin, 'unauthenticated');
   const digest = await fingerprint(env, `pin:${pin}`);
   const match = await get(env.DB, pinKey(digest));
@@ -42,10 +42,10 @@ export async function verifyPinSession(env, token) {
   try {
     ({ payload: claims } = await jwtVerify(token, secret(env), { issuer, algorithms: ['HS256'], requiredClaims: ['sub', 'exp'] }));
   } catch { /* Invalid or expired sessions require sign-in. */ }
-  requireValue(/^employee-[a-f0-9-]{36}$/.test(claims?.sub), 'Entre novamente com seu PIN.', 'unauthenticated');
+  requireValue(/^employee-[a-f0-9-]{36}$/.test(claims?.sub), 'Volvé a ingresar con tu PIN.', 'unauthenticated');
   const employee = await get(env.DB, profileKey(claims.sub));
   requireValue(employee?.role === 'cashier' && employee.active && employee.pinDigest === claims.credential,
-    'Entre novamente com seu PIN.', 'unauthenticated');
+    'Volvé a ingresar con tu PIN.', 'unauthenticated');
   return claims.sub;
 }
 
@@ -56,20 +56,20 @@ export async function saveEmployee(env, adminUid, authorization, data) {
   const storeId = identifier(data.storeId);
   const active = data.active === true;
   const target = profileKey(data.uid);
-  requireValue(!data.pin || /^\d{8}$/.test(data.pin), 'O PIN precisa de oito dígitos.');
+  requireValue(!data.pin || /^\d{8}$/.test(data.pin), 'El PIN debe tener ocho dígitos.');
   const newDigest = data.pin ? await fingerprint(env, `pin:${data.pin}`) : null;
   const revision = crypto.randomUUID();
   const digest = await atomic(env.DB, async tx => {
-    requireValue((await profile(tx.get, adminUid)).role === 'admin', 'Acesso exclusivo da administração.', 'permission-denied');
+    requireValue((await profile(tx.get, adminUid)).role === 'admin', 'Acceso exclusivo de administración.', 'permission-denied');
     const [previous, store] = await tx.getAll(target, shopKey(storeId));
-    requireValue(!(previous?.syncUntil > Date.now()), 'Cadastro em andamento. Aguarde e tente novamente.');
-    requireValue(store?.active, 'Selecione uma unidade ativa.');
+    requireValue(!(previous?.syncUntil > Date.now()), 'Se está guardando el perfil. Esperá y volvé a intentar.');
+    requireValue(store?.active, 'Seleccioná un local activo.');
     const currentDigest = newDigest ?? previous?.pinDigest;
-    requireValue(currentDigest, 'Gere um PIN para o operador.');
-    requireValue(!previous?.activeShiftCount, 'Feche e sincronize o turno antes de alterar este acesso.');
+    requireValue(currentDigest, 'Generá un PIN para el empleado.');
+    requireValue(!previous?.activeShiftCount, 'Cerrá y sincronizá el turno antes de cambiar este acceso.');
     const lookup = pinKey(currentDigest);
     const owner = await tx.get(lookup);
-    requireValue(!owner || owner.uid === data.uid, 'Gere outro PIN.');
+    requireValue(!owner || owner.uid === data.uid, 'Generá otro PIN.');
     tx.set(lookup, { uid: data.uid });
     if (previous?.pinDigest && previous.pinDigest !== currentDigest) {
       const old = pinKey(previous.pinDigest);
@@ -88,12 +88,12 @@ export async function saveEmployee(env, adminUid, authorization, data) {
     method: 'PATCH', headers: { Authorization: authorization, 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields }), signal: AbortSignal.timeout(8000)
   });
-  requireValue(response.ok, 'Não foi possível salvar no Firestore. Tente novamente.', 'unavailable');
+  requireValue(response.ok, 'No se pudo guardar en Firestore. Volvé a intentar.', 'unavailable');
 
   return atomic(env.DB, async tx => {
     const current = await tx.get(target);
     requireValue(current?.syncRevision === revision && current.pinDigest === digest,
-      'O cadastro foi alterado. Atualize a equipe e tente novamente.', 'failed-precondition');
+      'El perfil cambió. Actualizá el equipo y volvé a intentar.', 'failed-precondition');
     tx.set(target, { ...current, active, pending: false, syncUntil: 0 });
     tx.append(['audit', '', crypto.randomUUID()], { uid: adminUid, action: 'employee',
       data: { targetUid: data.uid, active, storeId }, at: Date.now() });

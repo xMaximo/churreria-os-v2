@@ -39,7 +39,7 @@ requireValue(units.join(',') === 'cachoeira,ingleses', 'O D1 selecionado não co
 
 await mkdir('.wrangler', { recursive: true });
 const seedFile = '.wrangler/bootstrap-admin.sql';
-const profile = JSON.stringify({ name: 'Administração', email, role: 'admin', stores: [], active: true, activeShiftCount: 0 });
+const profile = JSON.stringify({ name: 'Administración', email, role: 'admin', stores: [], active: true, activeShiftCount: 0 });
 await writeFile(seedFile, `INSERT INTO records (kind, group_id, id, value) VALUES ('user', '', '${uid}', '${profile.replaceAll("'", "''")}')
   ON CONFLICT (kind, group_id, id) DO NOTHING;`, { mode: 0o600 });
 run(['d1', 'execute', 'DB', '--remote', '--file', seedFile, ...config]);

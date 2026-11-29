@@ -62,5 +62,5 @@ export async function atomic(db, work) {
       if (!String(error.message).includes('current_snapshot')) throw error;
     }
   }
-  throw new DomainError('O caixa está ocupado. Tente novamente.', 'unavailable');
+  throw new DomainError('La caja está ocupada. Volvé a intentar.', 'unavailable');
 }

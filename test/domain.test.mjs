@@ -6,36 +6,36 @@ import { reportCsv } from '../src/admin-view.mjs';
 
 const base = { id: 'test-sale', seq: 1, capturedAt: 1720000000000 };
 const lines = [{ productId: 'promo-2', quantity: 1, flavors: ['baunilha', 'tradicional'] }];
-test('preços, sabores e quantidade vêm do catálogo fechado', () => {
+test('preços, sabores e quantidade vêm do catálogo cerrado', () => {
   assert.deepEqual([priceLines(lines, starterCatalog).amount, priceLines(lines, starterCatalog).stockUsed], [1500, 2]);
   assert.throws(() => priceLines([{ ...lines[0], flavors: ['baunilha'] }], starterCatalog), /sabores/);
-  assert.throws(() => priceLines([{ ...lines[0], quantity: 1.1 }], starterCatalog), /intervalo/);
-  assert.throws(() => normalizeEvent({ ...base, kind: 'sale', lines, payments: { cash: 1499 } }, starterCatalog), /soma/);
+  assert.throws(() => priceLines([{ ...lines[0], quantity: 1.1 }], starterCatalog), /rango/);
+  assert.throws(() => normalizeEvent({ ...base, kind: 'sale', lines, payments: { cash: 1499 } }, starterCatalog), /suma/);
 });
-test('pagamento misto, sangria, estorno e diferença preservam centavos', () => {
+test('pagamento misto, retiro de efectivo, anulación e diferença preservam centavos', () => {
   let shift = { openingCash: 3000, stock: 10, totals: blankTotals() };
   const sale = normalizeEvent({ ...base, kind: 'sale', lines, payments: { cash: 550, pix: 950 } }, starterCatalog);
   shift = { ...shift, ...postEvent(shift, sale) };
   assert.equal(shift.stock, 8);
   assert.equal(shift.totals.cash, 550);
-  assert.throws(() => postEvent(shift, { kind: 'cash-out', amount: 3551 }), /sangria/);
+  assert.throws(() => postEvent(shift, { kind: 'cash-out', amount: 3551 }), /retiro supera/);
   shift = { ...shift, ...postEvent(shift, { kind: 'cash-out', amount: 1000 }) };
   shift = { ...shift, ...postEvent(shift, { kind: 'void', restock: true }, sale) };
   assert.equal(shift.stock, 10);
   assert.equal(shift.totals.pix, 0);
   assert.equal(shift.totals.voided, 1500);
-  assert.throws(() => postEvent(shift, { kind: 'close', countedCash: 1999 }), /Justifique/);
+  assert.throws(() => postEvent(shift, { kind: 'close', countedCash: 1999 }), /motivo/);
   assert.equal(postEvent(shift, { kind: 'close', countedCash: 1999, reason: 'conferido' }).closing.difference, -1);
 });
 test('datas usam São Paulo e valores de entrada são convertidos sem ponto flutuante', () => {
   assert.equal(businessDate(Date.parse('2026-12-01T02:59:59Z')), '2026-11-30');
   assert.equal(businessDate(Date.parse('2026-12-01T03:00:00Z')), '2026-12-01');
-  assert.throws(() => dateId('2026-02-31'), /Data/);
+  assert.throws(() => dateId('2026-02-31'), /Fecha/);
   assert.equal(parseMoney('9,90'), 990);
   assert.equal(parseMoney('12.1'), 1210);
-  assert.throws(() => parseMoney('1.000,12'), /valor/);
+  assert.throws(() => parseMoney('1.000,12'), /importe/);
 });
-test('CSV protege nomes de unidade contra fórmulas de planilha', () => {
+test('CSV protege nomes de local contra fórmulas de planilha', () => {
   const csv = reportCsv('2026-11-29', [{ name: '=HYPERLINK("https://example.com")',
     day: { totals: blankTotals(), opened: 1, closed: 1, difference: -3, revision: 2, publishedAt: 1 } }]);
   assert.match(csv, /"'=HYPERLINK\(""https:\/\/example.com""\)"/);

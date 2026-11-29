@@ -7,11 +7,11 @@ const keys = createRemoteJWKSet(new URL('https://www.googleapis.com/service_acco
 export function authSettings(env) {
   const { FIREBASE_PROJECT_ID: projectId, FIREBASE_API_KEY: apiKey, FIREBASE_APP_ID: appId } = env;
   requireValue(typeof projectId === 'string' && /^[a-z][a-z0-9-]{4,29}$/.test(projectId) && apiKey && appId,
-    'A integração do Firebase Authentication precisa ser configurada.', 'unavailable');
+    'Falta configurar Firebase Authentication.', 'unavailable');
   const authEmulatorUrl = env.FIREBASE_AUTH_EMULATOR_URL;
   if (authEmulatorUrl) {
     requireValue(projectId === 'demo-churreria-os' && authEmulatorUrl === 'http://127.0.0.1:9099',
-      'Configuração de desenvolvimento inválida.', 'unavailable');
+      'Configuración de desarrollo inválida.', 'unavailable');
   }
   return { projectId, apiKey, appId, ...(authEmulatorUrl ? { authEmulatorUrl } : {}) };
 }
@@ -25,7 +25,7 @@ function verifyClaims(payload) {
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isSafeInteger(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > now ||
       !Number.isSafeInteger(payload.iat) || payload.iat > now || !Number.isSafeInteger(payload.exp) || payload.exp <= now) {
-    throw new DomainError('Sessão expirada ou inválida. Entre novamente.', 'unauthenticated');
+    throw new DomainError('Sesión vencida o inválida. Volvé a ingresar.', 'unauthenticated');
   }
   return userId(payload.sub);
 }
@@ -34,9 +34,9 @@ export async function verifyFirebaseToken(token, projectId, keySet = keys) {
     return verifyClaims((await jwtVerify(token, keySet, tokenOptions(projectId))).payload);
   } catch (error) {
     if (error.code === 'ERR_JWKS_TIMEOUT' || error instanceof TypeError) {
-      throw new DomainError('Não foi possível validar a sessão agora.', 'unavailable');
+      throw new DomainError('No se pudo validar la sesión.', 'unavailable');
     }
-    throw new DomainError('Sessão expirada ou inválida. Entre novamente.', 'unauthenticated');
+    throw new DomainError('Sesión vencida o inválida. Volvé a ingresar.', 'unauthenticated');
   }
 }
 async function emulatorUser(token, settings) {
@@ -52,12 +52,12 @@ async function emulatorUser(token, settings) {
     const { users } = await response.json();
     if (response.ok && users?.some(user => user.localId === uid && !user.disabled)) return uid;
   } catch { /* The emulator uses a separate project and serves only local tests. */ }
-  throw new DomainError('Sessão do emulador inválida.', 'unauthenticated');
+  throw new DomainError('La sesión del emulador es inválida.', 'unauthenticated');
 }
 export async function authenticate(request, env) {
   const settings = authSettings(env);
   const authorization = request.headers.get('Authorization') ?? '';
-  requireValue(authorization.startsWith('Bearer ') && authorization.length < 8192, 'Entre com sua conta.', 'unauthenticated');
+  requireValue(authorization.startsWith('Bearer ') && authorization.length < 8192, 'Ingresá con tu cuenta.', 'unauthenticated');
   const token = authorization.slice(7);
   return settings.authEmulatorUrl ? emulatorUser(token, settings) : verifyFirebaseToken(token, settings.projectId);
 }

@@ -6,7 +6,7 @@ import { context, openShift } from '../worker/ledger.mjs';
 import { manage } from '../worker/admin.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from '../worker/pin.mjs';
 
-test('PIN vincula um operador à sua unidade e grava somente o perfil no Firestore', async t => {
+test('PIN vincula um operador à sua local e grava somente o perfil no Firestore', async t => {
   const database = new DatabaseSync(':memory:');
   t.after(() => database.close());
   const DB = {

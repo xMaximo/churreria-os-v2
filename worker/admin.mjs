@@ -3,11 +3,11 @@ import { dateKey, emptyDay, profile, profileKey, shopKey, terminalKey } from './
 import { atomic, get, list, rows } from './storage.mjs';
 
 export function userId(value) {
-  requireValue(typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value), 'UID do Firebase inválido.');
+  requireValue(typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value), 'UID de Firebase inválido.');
   return value;
 }
 async function admin(read, uid) {
-  requireValue((await profile(read, uid)).role === 'admin', 'Acesso exclusivo da administração.', 'permission-denied');
+  requireValue((await profile(read, uid)).role === 'admin', 'Acceso exclusivo de administración.', 'permission-denied');
 }
 function audit(tx, uid, action, data) {
   tx.append(['audit', '', crypto.randomUUID()], { uid, action, data, at: Date.now() });
@@ -47,26 +47,26 @@ export async function manage(db, uid, data) {
   }
   if (data.action === 'user') {
     const targetUid = userId(data.uid);
-    requireValue(!targetUid.startsWith('employee-'), 'Edite esta conta pela opção de PIN.');
+    requireValue(!targetUid.startsWith('employee-'), 'Editá esta cuenta desde la opción de PIN.');
     const name = label(data.name, 70);
     const email = label(data.email, 254).toLowerCase();
-    requireValue(/^[^\s@]+@[^\s@]+$/.test(email), 'E-mail inválido.');
+    requireValue(/^[^\s@]+@[^\s@]+$/.test(email), 'Correo electrónico inválido.');
     const role = data.role;
     requireValue(['cashier', 'admin'].includes(role), 'Perfil inválido.');
-    requireValue(Array.isArray(data.stores) && data.stores.length <= 2, 'Unidades inválidas.');
+    requireValue(Array.isArray(data.stores) && data.stores.length <= 2, 'Locales inválidos.');
     const stores = [...new Set(data.stores.map(identifier))];
     const active = data.active === true;
-    requireValue(role === 'admin' || !active || stores.length > 0, 'Selecione pelo menos uma unidade.');
-    requireValue(targetUid !== uid || (role === 'admin' && active), 'Seu próprio acesso administrativo precisa permanecer ativo.');
+    requireValue(role === 'admin' || !active || stores.length > 0, 'Seleccioná al menos un local.');
+    requireValue(targetUid !== uid || (role === 'admin' && active), 'Tu acceso administrativo debe permanecer activo.');
     const target = profileKey(targetUid);
     return atomic(db, async tx => {
       await admin(tx.get, uid);
       const previous = await tx.get(target);
       const count = previous?.activeShiftCount ?? 0;
       requireValue(!count || (active && role === previous.role && previous.stores.every(store => stores.includes(store))),
-        'A pessoa possui turno aberto. Conclua a sincronização antes de reduzir o acesso.', 'failed-precondition');
+        'El empleado tiene un turno abierto. Completá la sincronización antes de reducir su acceso.', 'failed-precondition');
       const shops = await tx.getAll(...stores.map(shopKey));
-      requireValue(shops.every(Boolean), 'Unidade inválida.');
+      requireValue(shops.every(Boolean), 'Local inválido.');
       tx.set(target, { name, email, role, stores, active, activeShiftCount: count });
       audit(tx, uid, 'user', { targetUid, role, stores, active });
       return { ok: true };
@@ -79,7 +79,7 @@ export async function manage(db, uid, data) {
     return atomic(db, async tx => {
       await admin(tx.get, uid);
       const saved = await tx.get(shop);
-      requireValue(saved, 'Unidade inexistente.', 'not-found');
+      requireValue(saved, 'Local inexistente.', 'not-found');
       tx.set(shop, { ...saved, name });
       audit(tx, uid, 'store', { storeId, name });
       return { ok: true };
@@ -88,15 +88,15 @@ export async function manage(db, uid, data) {
   if (data.action === 'catalog') {
     requireValue(Array.isArray(data.catalog) && data.catalog.length <= 120, 'Catálogo inválido.');
     const catalog = data.catalog.map(validateProduct);
-    requireValue(new Set(catalog.map(p => p.id)).size === catalog.length, 'Há produtos repetidos.');
+    requireValue(new Set(catalog.map(p => p.id)).size === catalog.length, 'Hay productos repetidos.');
     requireValue(!catalog.some(p => p.options) || catalog.some(p => p.category === 'churros' && !p.options),
-      'Cadastre um sabor para as promoções.');
+      'Agregá un sabor para las promociones.');
     return atomic(db, async tx => {
       await admin(tx.get, uid);
       const saved = await tx.get(shop);
-      requireValue(saved, 'Unidade inexistente.', 'not-found');
+      requireValue(saved, 'Local inexistente.', 'not-found');
       const revision = saved.catalogRevision ?? 0;
-      requireValue(data.revision === revision, 'O catálogo mudou. Atualize os dados antes de editar.', 'failed-precondition');
+      requireValue(data.revision === revision, 'El catálogo cambió. Actualizá los datos antes de editar.', 'failed-precondition');
       tx.set(shop, { ...saved, catalog, catalogRevision: revision + 1 });
       audit(tx, uid, 'catalog', { storeId, products: catalog.length });
       return { ok: true };
@@ -109,16 +109,16 @@ export async function manage(db, uid, data) {
     return atomic(db, async tx => {
       await admin(tx.get, uid);
       const [saved, terminal] = await tx.getAll(shop, target);
-      requireValue(saved, 'Unidade inexistente.', 'not-found');
+      requireValue(saved, 'Local inexistente.', 'not-found');
       requireValue(!terminal?.activeShiftId || (active && data.unbind !== true),
-        'Feche o turno antes de desativar ou desvincular o caixa.', 'failed-precondition');
+        'Cerrá el turno antes de desactivar o desvincular la caja.', 'failed-precondition');
       tx.set(target, { name, active, stock: terminal?.stock ?? 0, activeShiftId: terminal?.activeShiftId ?? null,
         operatorUid: terminal?.operatorUid ?? null, installationId: data.unbind === true ? null : (terminal?.installationId ?? null) });
       audit(tx, uid, 'terminal', { storeId, terminalId: target[2], active, unbound: data.unbind === true });
       return { ok: true };
     });
   }
-  requireValue(false, 'Operação de administração desconhecida.');
+  requireValue(false, 'Operación administrativa desconocida.');
 }
 
 export async function publishReports(db, date) {

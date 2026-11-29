@@ -39,7 +39,7 @@ test('D1 isola Cachoeira e Ingleses, deduplica concorrência e publica os fecham
   assert.equal((await call('startShift', { ...ids, shiftId: 'duplicate-shift' }, cashier)).status, 400);
   assert.equal((await call('startShift', { ...ids, installationId: 'other-device', shiftId: 'other-shift' }, admin)).status, 400);
 
-  const terminalEdit = { action: 'terminal', storeId: ids.storeId, terminalId: ids.terminalId, name: 'Caixa 01', active: false, unbind: true };
+  const terminalEdit = { action: 'terminal', storeId: ids.storeId, terminalId: ids.terminalId, name: 'Caja 01', active: false, unbind: true };
   assert.equal((await call('adminConsole', terminalEdit, cashier)).status, 403);
   assert.equal((await call('adminConsole', terminalEdit, admin)).status, 400);
   const revoke = { action: 'user', uid: process.env.DEMO_CASHIER_UID, name: 'Operador de teste',
@@ -50,7 +50,7 @@ test('D1 isola Cachoeira e Ingleses, deduplica concorrência e publica os fecham
   const capturedAt = Date.now();
   const sale = { id: 'sale-1', seq: 1, capturedAt, kind: 'sale', lines: [{ productId: 'promo-2', quantity: 1, flavors: ['tradicional', 'nutella'] }],
     payments: { cash: 600, pix: 900 } };
-  const close = { id: 'close-1', seq: 2, capturedAt, kind: 'close', countedCash: 2699, reason: 'Diferença conferida' };
+  const close = { id: 'close-1', seq: 2, capturedAt, kind: 'close', countedCash: 2699, reason: 'Diferencia conferida' };
   assert.equal((await post(close)).status, 400);
   assert.equal((await post({ ...sale, payments: { cash: 1 } })).status, 400);
   const receipts = await Promise.all([post(sale), post(sale), post(sale)]);

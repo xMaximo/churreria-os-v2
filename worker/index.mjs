@@ -19,19 +19,19 @@ export default {
       if (pathname === '/api/config' && request.method === 'GET') return response(authSettings(env));
       const route = routes.get(pathname);
       const isPinLogin = pathname === '/api/pinLogin';
-      requireValue((route || isPinLogin) && request.method === 'POST', 'Operação indisponível.', 'not-found');
-      requireValue(Number(request.headers.get('content-length') ?? 0) <= 64_000, 'Operação muito grande.');
+      requireValue((route || isPinLogin) && request.method === 'POST', 'Operación no disponible.', 'not-found');
+      requireValue(Number(request.headers.get('content-length') ?? 0) <= 64_000, 'Operación demasiado grande.');
       const body = await request.text();
-      requireValue(body.length <= 64_000, 'Operação muito grande.');
+      requireValue(body.length <= 64_000, 'Operación demasiado grande.');
       let data;
-      try { data = JSON.parse(body); } catch { throw new DomainError('Operação inválida.'); }
-      requireValue(data && typeof data === 'object' && !Array.isArray(data), 'Operação inválida.');
+      try { data = JSON.parse(body); } catch { throw new DomainError('Operación inválida.'); }
+      requireValue(data && typeof data === 'object' && !Array.isArray(data), 'Operación inválida.');
       if (isPinLogin) return response({ result: await pinLogin(env, request, data.pin) });
       const authorization = request.headers.get('Authorization') ?? '';
       const pinSession = authorization.startsWith('Bearer pin:');
       const uid = pinSession ? await verifyPinSession(env, authorization.slice(11)) : await authenticate(request, env);
       if (route === manage && data.action === 'employee') {
-        requireValue(!pinSession, 'Acesso exclusivo da administração.', 'permission-denied');
+        requireValue(!pinSession, 'Acceso exclusivo de administración.', 'permission-denied');
         return response({ result: await saveEmployee(env, uid, authorization, data) });
       }
       return response({ result: await route(env.DB, uid, data) });
@@ -39,8 +39,8 @@ export default {
       if (error instanceof DomainError) {
         return response({ error: { code: error.code, message: error.message } }, statuses[error.code] ?? 500);
       }
-      console.error('Falha no serviço de caixa', error);
-      return response({ error: { code: 'internal', message: 'Serviço temporariamente indisponível.' } }, 500);
+      console.error('Error en el servicio de caja', error);
+      return response({ error: { code: 'internal', message: 'Servicio temporalmente no disponible.' } }, 500);
     }
   },
   async scheduled(event, env) {
