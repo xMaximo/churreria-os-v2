@@ -9,6 +9,7 @@ import {
 } from './view.mjs';
 
 const app = document.querySelector('#app');
+let emailLogin = false;
 const dialog = document.createElement('dialog');
 const toast = document.createElement('div');
 toast.className = 'toast';
@@ -34,7 +35,7 @@ function netBadge() { return status(shift(), navigator.onLine, !!register?.inten
 function drawBadge() { const target = document.querySelector('#sync-state'); if (target) target.innerHTML = netBadge(); }
 function draw() {
   if (user === undefined) return;
-  if (!user) { app.innerHTML = login(); return; }
+  if (!user) { app.innerHTML = login(emailLogin); return; }
   const active = shift();
   if (checkoutId !== draft()?.id) {
     checkoutId = draft()?.id;
@@ -105,7 +106,10 @@ async function context() {
     loadingError = null;
     if (loaded.active && !register.shift && !register.intent) await local.resumeShift(uid, loaded.active);
   } catch (error) {
-    if (user?.uid === uid) loadingError = errorText(error);
+    if (user?.uid === uid && uid.startsWith('employee-') && error.code === 'api/unauthenticated') {
+      await api.logout();
+      message('Entre novamente com seu PIN.');
+    } else if (user?.uid === uid) loadingError = errorText(error);
   }
   if (user?.uid === uid) draw();
 }
@@ -239,6 +243,12 @@ async function mutate(data) {
 function currentStore(id) { return admin.data?.stores.find(store => store.id === id); }
 
 const clicks = {
+  'login-mode': () => { emailLogin = !emailLogin; draw(); },
+  'generate-pin': () => {
+    const sample = new Uint32Array(1);
+    do { crypto.getRandomValues(sample); } while (sample[0] >= 4_200_000_000);
+    dialog.querySelector('[name="pin"]').value = String(sample[0] % 100_000_000).padStart(8, '0');
+  },
   'reload': () => location.reload(),
   'reload-context': context,
   'retry-open': sendOpening,
@@ -341,6 +351,25 @@ const clicks = {
   'admin-tab': async ({ id }) => { admin.tab = id; draw(); if (id === 'audit' || !admin.data) await loadAdmin(); },
   'refresh-admin': async () => { admin.detail = null; admin.events = null; await loadAdmin(); },
   'select-admin-store': ({ id }) => { admin.storeId = id; draw(); },
+  'edit-employee': ({ id }) => {
+    const employee = admin.data.users.find(person => person.uid === id);
+    const uid = id || 'employee-' + crypto.randomUUID();
+    modalForm(employee ? 'Editar operador com PIN' : 'Cadastrar operador com PIN', `
+      <label>Nome<input name="firstName" maxlength="35" value="${esc(employee?.firstName)}" required></label>
+      <label>Sobrenome<input name="lastName" maxlength="34" value="${esc(employee?.lastName)}" required></label>
+      <label>Unidade<select name="storeId" required><option value="">Selecione</option>${admin.data.stores.filter(store => store.active)
+        .map(store => option(store.id, store.name, employee?.stores[0] === store.id)).join('')}</select></label>
+      <label>PIN pessoal<input name="pin" readonly></label>
+      <button class="secondary" type="button" data-action="generate-pin">${employee ? 'Gerar um novo PIN' : 'Gerar PIN'}</button>
+      <label class="check"><input type="checkbox" name="active"${employee?.active === false && !employee.pending ? '' : ' checked'}>Conta ativa</label>`, 'Salvar operador',
+    async data => {
+      const pin = data.get('pin');
+      requireValue(employee || pin, 'Gere um PIN para o operador.');
+      await mutate({ action: 'employee', uid, firstName: data.get('firstName'), lastName: data.get('lastName'),
+        storeId: data.get('storeId'), active: data.has('active'), pin });
+      if (pin) modalForm('PIN do operador', `<p>Compartilhe este PIN somente com o operador.</p><label>PIN pessoal<input readonly value="${esc(pin)}"></label>`, 'Concluir', closeModal);
+    });
+  },
   'export-report': () => download(`churreria-${admin.date}.csv`, 'text/csv;charset=utf-8', reportCsv(admin.date, admin.data.stores)),
   'admin-shifts': async ({ id }) => {
     const detail = { id, name: currentStore(id).name };
@@ -404,6 +433,7 @@ async function loadEvents(selected) {
 
 const forms = {
   login: async data => { await api.login(data.get('email').trim(), data.get('password')); },
+  'login-pin': async data => { await api.loginPin(data.get('pin')); },
   open: async data => {
     requireValue(navigator.onLine, 'Conecte o aparelho para abrir o turno.');
     await local.startIntent(user.uid, data.get('storeId'), data.get('terminalId'), parseMoney(data.get('openingCash')));

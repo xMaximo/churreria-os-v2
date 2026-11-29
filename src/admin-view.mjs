@@ -16,10 +16,11 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
         panelEmpty('Sem alterações', 'As próximas alterações administrativas aparecerão aqui.')}</section>`;
   }
   if (tab === 'users') {
-    return title + `<section class="card section"><div class="card-heading"><div><h2>Equipe</h2><p>Vincule o UID de cada conta do Firebase Authentication às unidades.</p></div>
-      <button class="primary" data-action="edit-user">Conceder acesso</button></div>
-      <ul class="list">${data.users.map(user => `<li><div><strong>${esc(user.name)}</strong><small>${esc(user.email)} · ${user.role === 'admin' ? 'Administração' : 'Operação de caixa'}${user.active ? '' : ' · Inativo'}</small></div>
-      <button data-action="edit-user" data-id="${esc(user.uid)}" class="secondary">Editar</button></li>`).join('')}</ul></section>`;
+    return title + `<section class="card section"><div class="card-heading"><div><h2>Equipe</h2></div>
+      <button class="primary" data-action="edit-employee">Cadastrar operador com PIN</button></div>
+      <button class="secondary" data-action="edit-user">Conceder acesso por e-mail</button>
+      <ul class="list">${data.users.map(user => `<li><div><strong>${esc(user.name)}</strong><small>${user.pinAccount ? esc(data.stores.find(store => store.id === user.stores[0])?.name) : esc(user.email)} · ${user.role === 'admin' ? 'Administração' : 'Operação de caixa'}${user.pending ? ' · Firestore pendente' : user.active ? '' : ' · Inativo'}</small></div>
+      <button data-action="${user.pinAccount ? 'edit-employee' : 'edit-user'}" data-id="${esc(user.uid)}" class="secondary">Editar</button></li>`).join('')}</ul></section>`;
   }
   if (tab === 'stores') {
     const store = data.stores.find(s => s.id === storeId) ?? data.stores[0];

@@ -25,7 +25,8 @@ export async function manage(db, uid, data) {
         day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
       };
     }));
-    return { stores, users: users.map(row => ({ uid: row.id, ...row.value })) };
+    return { stores, users: users.map(({ id, value: { pinDigest, syncRevision, syncUntil, ...user } }) =>
+      ({ uid: id, ...user, pinAccount: Boolean(pinDigest) })) };
   }
   if (data.action === 'shifts') {
     const storeId = identifier(data.storeId);
@@ -46,6 +47,7 @@ export async function manage(db, uid, data) {
   }
   if (data.action === 'user') {
     const targetUid = userId(data.uid);
+    requireValue(!targetUid.startsWith('employee-'), 'Edite esta conta pela opção de PIN.');
     const name = label(data.name, 70);
     const email = label(data.email, 254).toLowerCase();
     requireValue(/^[^\s@]+@[^\s@]+$/.test(email), 'E-mail inválido.');

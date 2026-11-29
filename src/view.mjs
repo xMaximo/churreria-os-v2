@@ -36,14 +36,18 @@ export function header(title, subtitle, action = '') {
 export function boot(message, retry = false) {
   return `<main class="access"><section class="access-card">${brand()}<h1>${esc(message)}</h1>${retry ? '<button class="primary" data-action="reload">Tentar novamente</button>' : ''}</section></main>`;
 }
-export function login() {
-  return `<main class="access"><section class="access-card">${brand()}<h1>Entrar no sistema</h1><p>Use a conta cadastrada pela administração.</p>
+export function login(emailMode = false) {
+  return `<main class="access"><section class="access-card">${brand()}<h1>Entrar no sistema</h1>${emailMode ? `
     <form data-form="login">
       <label>E-mail<input type="email" name="email" required autocomplete="username" placeholder="voce@empresa.com"></label>
       <label>Senha<input type="password" name="password" required autocomplete="current-password"></label>
       <button class="primary" type="submit">Entrar</button>
       <button class="quiet" type="button" data-action="reset-password">Redefinir senha</button>
-    </form>
+    </form><button class="quiet" type="button" data-action="login-mode">Entrar com PIN</button>` : `
+    <form data-form="login-pin">
+      <label>PIN pessoal<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required autocomplete="off"></label>
+      <button class="primary" type="submit">Entrar</button>
+    </form><button class="quiet" type="button" data-action="login-mode">Entrar com e-mail</button>`}
   </section></main>`;
 }
 export function shell({ nav, user, store, view, content, sync }) {

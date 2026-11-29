@@ -12,6 +12,7 @@ async function exercise(browserType, device, store, terminal, offline) {
     page.on('pageerror', error => console.log(`Browser error: ${error.message}`));
     page.setDefaultTimeout(28000);
     await page.goto('http://127.0.0.1:8787/');
+    await page.getByRole('button', { name: 'Entrar com e-mail' }).click();
     await page.getByLabel('E-mail', { exact: true }).fill('admin@churreria.test');
     await page.getByLabel('Senha', { exact: true }).fill('Demo-Churros-2026!');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();

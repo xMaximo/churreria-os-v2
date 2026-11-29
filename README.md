@@ -29,8 +29,9 @@ export ADMIN_EMAIL="EMAIL_DA_CONTA_EXISTENTE"
 npm run deploy
 ```
 
-3. Em **Authentication → Settings → Authorized domains**, adicione o domínio do Worker para os fluxos de autenticação. Abra a URL publicada e entre com a conta inicial. No painel, ajuste o catálogo de cada unidade e vincule as contas dos operadores pelos respectivos UIDs do Firebase. Cada loja começa com estoque zero. Confira preços e conte o estoque no caixa antes de receber vendas.
-4. Instale a PWA antes de abrir o primeiro turno. No Chrome do Android, use **Instalar app**. No Safari do iPhone, use **Compartilhar → Adicionar à Tela de Início**. Teste a abertura, uma venda offline e o fechamento no aparelho definitivo. Para trocar de aparelho, sincronize o fechamento e desvincule o caixa no painel.
+3. Em **Authentication → Settings → Authorized domains**, adicione o domínio do Worker. No Firestore Standard, publique `firestore.rules` no banco padrão do projeto dedicado. Se estiver configurando outro projeto da versão 2, ajuste o UID autorizado nas regras para a conta administrativa desse projeto. Configure `POS_PIN_SECRET` como segredo do Worker com pelo menos 32 bytes aleatórios codificados em base64. Guarde o mesmo segredo entre implantações para manter os PINs existentes válidos.
+4. Entre com **Entrar com e-mail** e a conta administrativa. Em **Equipe**, cadastre cada operador por nome, sobrenome e unidade, gere um PIN e repasse-o em particular. O Firestore recebe o perfil. O Worker usa o identificador do operador para atribuir o turno e restringe o acesso à unidade selecionada. Cada loja começa com estoque zero. Confira preços e conte o estoque no caixa antes de receber vendas.
+5. Instale a PWA antes de abrir o primeiro turno. No Chrome do Android, use **Instalar app**. No Safari do iPhone, use **Compartilhar → Adicionar à Tela de Início**. Teste a abertura, uma venda offline e o fechamento no aparelho definitivo. Para trocar de aparelho, sincronize o fechamento e desvincule o caixa no painel.
 
 ## Operação e integridade
 
