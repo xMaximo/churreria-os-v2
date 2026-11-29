@@ -1,0 +1,519 @@
+import './style.css';
+import * as local from './local.mjs';
+import { connect, errorText, transient } from './firebase.mjs';
+import { businessDate, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../functions/domain.mjs';
+import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
+import {
+  actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
+  option, parseMoney, receipt, salePage, shell, status
+} from './view.mjs';
+
+const app = document.querySelector('#app');
+const dialog = document.createElement('dialog');
+const toast = document.createElement('div');
+toast.className = 'toast';
+toast.setAttribute('role', 'status');
+document.body.append(dialog, toast);
+let api, user, session, register, loadingError, modal, lastSale, notifyTimer;
+let view = 'sale', category = 'all', query = '', storeId, checkoutId, payment = 'pix', split = {}, tendered = '';
+let localRows = [], historyLimit = 50, busy = false, syncing = false, retryAt = 0, failures = 0, opening = false, openingRetryAt = 0;
+const admin = { date: businessDate(), tab: 'overview', data: null, request: 0 };
+
+function message(text, failure = false) {
+  clearTimeout(notifyTimer);
+  toast.textContent = text;
+  toast.classList.toggle('is-error', failure);
+  toast.classList.add('visible');
+  notifyTimer = setTimeout(() => toast.classList.remove('visible'), 6500);
+}
+function shift() { return user && register?.shift?.uid === user.uid ? register.shift : null; }
+function draft() { return shift() ? register.draft : null; }
+function priced() { return draft() ? priceLines(draft().lines, shift().catalog) : null; }
+function selectedSale() { return localRows.find(row => row.id === lastSale?.id); }
+function netBadge() { return status(shift(), navigator.onLine, !!register?.intent, syncing); }
+function drawBadge() { const target = document.querySelector('#sync-state'); if (target) target.innerHTML = netBadge(); }
+function draw() {
+  if (user === undefined) return;
+  if (!user) { app.innerHTML = login(); return; }
+  const active = shift();
+  if (checkoutId !== draft()?.id) {
+    checkoutId = draft()?.id;
+    payment = 'pix';
+    split = {};
+    tendered = '';
+  }
+  const isAdmin = session?.user.role === 'admin';
+  const nav = active ? [['sale', 'Venda'], ['cash', 'Caixa'], ['history', 'Histórico']] : [['sale', 'Turno']];
+  if (isAdmin) nav.push(['admin', 'Administração']);
+  const focused = document.activeElement;
+  const searchActive = focused?.id === 'product-search';
+  const openStoreActive = focused?.id === 'open-store';
+  const paymentField = focused?.form?.dataset.form === 'sale' ? focused.name : '';
+  const selection = (searchActive || paymentField) ? [focused.selectionStart, focused.selectionEnd] : null;
+  let content;
+  if (view === 'admin' && isAdmin) content = adminPage(admin);
+  else if (!active) content = openingPage(session?.stores ?? [], storeId,
+    register?.lastClose?.uid === user.uid ? register.lastClose : null, register?.intent?.uid === user.uid ? register.intent : null,
+    !!register?.shift || (!!register?.intent && register.intent.uid !== user.uid) || session?.occupied, loadingError);
+  else if (view === 'cash') content = cashPage(active);
+  else if (view === 'history') content = historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit);
+  else content = salePage({ shift: active, draft: draft(), priced: priced(), payment, split, tendered, category, query, lastSale });
+  app.innerHTML = shell({
+    nav, user: session?.user ?? { name: active?.operator ?? user.email, role: '' }, store: active, view, content, sync: netBadge()
+  });
+  if (searchActive || openStoreActive || paymentField) {
+    const next = searchActive ? document.querySelector('#product-search') : openStoreActive ? document.querySelector('#open-store') :
+      app.querySelector(`[data-form="sale"] [name="${CSS.escape(paymentField)}"]`);
+    if (next) {
+      next.focus({ preventScroll: true });
+      if (selection?.every(Number.isInteger)) next.setSelectionRange(...selection);
+    }
+  }
+}
+let refreshVersion = 0;
+async function refresh() {
+  const version = ++refreshVersion;
+  const current = await local.state();
+  if (version !== refreshVersion) return;
+  const active = current?.shift?.uid === user?.uid ? current?.shift : null;
+  const previous = register?.shift;
+  const changed = register?.revision !== current?.revision || previous?.id !== current?.shift?.id ||
+    previous?.nextSeq !== current?.shift?.nextSeq || previous?.error !== current?.shift?.error ||
+    register?.intent?.shiftId !== current?.intent?.shiftId;
+  register = current;
+  if (view === 'history' || (view === 'sale' && lastSale)) {
+    const rows = active ? await local.history(active.id, undefined, historyLimit + 1) : [];
+    if (version !== refreshVersion) return;
+    localRows = rows;
+  }
+  if (changed || view === 'history') draw();
+  else drawBadge();
+  if (previous && !active && view !== 'admin') {
+    view = 'sale';
+    lastSale = null;
+    draw();
+    if (navigator.onLine) await context();
+  }
+}
+async function context() {
+  if (!user || !navigator.onLine) return;
+  const uid = user.uid;
+  try {
+    const loaded = await api.context({ installationId: register.installationId });
+    if (user?.uid !== uid) return;
+    session = loaded;
+    loadingError = null;
+    if (loaded.active && !register.shift && !register.intent) await local.resumeShift(uid, loaded.active);
+  } catch (error) {
+    if (user?.uid === uid) loadingError = errorText(error);
+  }
+  if (user?.uid === uid) draw();
+}
+async function sendOpening() {
+  const intent = register.intent;
+  if (!user || !intent || opening || !navigator.onLine || intent.uid !== user.uid) return;
+  opening = true;
+  drawBadge();
+  try {
+    const { uid, ...data } = intent;
+    const opened = await api.open(data);
+    await local.resumeShift(uid, opened);
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    openingRetryAt = 0;
+    message('Turno aberto.');
+  } catch (error) {
+    openingRetryAt = Date.now() + 30_000;
+    if (!transient(error) && error.code !== 'functions/unauthenticated') {
+      // A definitive rejection is safe to clear. A lost response keeps the original opening ID.
+      await local.clearIntent(intent.shiftId);
+      await context();
+    }
+    throw error;
+  } finally {
+    opening = false;
+    await refresh();
+  }
+}
+async function flush(force = false) {
+  if (!user || !navigator.onLine || syncing || (!force && (Date.now() < retryAt || shift()?.error))) return;
+  const uid = user.uid;
+  syncing = true;
+  drawBadge();
+  try {
+    while (user?.uid === uid && navigator.onLine) {
+      const pending = await local.nextPending(uid);
+      if (!pending) break;
+      const { shift: active, entry } = pending;
+      try {
+        const result = await api.post({ storeId: active.storeId, shiftId: active.id, installationId: active.installationId, event: entry.raw });
+        await local.acknowledge(uid, active.id, result);
+        failures = 0;
+        retryAt = 0;
+      } catch (error) {
+        if (!transient(error)) {
+          await local.syncError(uid, active.id, entry.seq, errorText(error));
+          message(errorText(error), true);
+        } else {
+          failures++;
+          retryAt = Date.now() + Math.min(60_000, 1500 * 2 ** Math.min(failures, 6));
+        }
+        break;
+      }
+    }
+  } finally {
+    syncing = false;
+    await refresh();
+    drawBadge();
+  }
+}
+function sideTask(promise) { return promise.catch(error => message(errorText(error), true)); }
+async function act(operation) {
+  if (busy) return;
+  busy = true;
+  try { await operation(); }
+  catch (error) {
+    if (modal && dialog.open) dialog.querySelector('.modal-error').textContent = errorText(error);
+    else message(errorText(error), true);
+  } finally { busy = false; }
+}
+function modalForm(title, body, submit, handler) {
+  modal = handler;
+  dialog.innerHTML = `<form data-form="modal"><div class="modal-heading"><h2>${esc(title)}</h2><button type="button" class="quiet" data-action="dismiss" aria-label="Fechar">✕</button></div>
+    <div class="modal-body">${body}</div><p class="modal-error" role="alert"></p>
+    ${submit ? `<div class="button-row"><button class="primary" type="submit">${esc(submit)}</button><button class="quiet" type="button" data-action="dismiss">Cancelar</button></div>` : ''}</form>`;
+  if (!dialog.open) dialog.showModal();
+}
+function closeModal() { if (dialog.open) dialog.close(); modal = null; }
+function reasonField(required = true) {
+  return '<label>Motivo<textarea name="reason" rows="2" maxlength="120"' + (required ? ' required' : '') + '></textarea></label>';
+}
+function download(name, type, content) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+async function saveOperation(payload) {
+  const event = await local.queue(user.uid, payload);
+  if (event.kind === 'sale') lastSale = event;
+  await refresh();
+  if (event.kind !== 'sale') message(event.kind === 'close' ? 'Fechamento guardado no aparelho.' : 'Operação guardada no aparelho.');
+  sideTask(flush());
+  return event;
+}
+async function addProduct(id, flavors, expectedRevision = register.revision) {
+  const lines = structuredClone(draft()?.lines ?? []);
+  const existing = lines.find(line => line.productId === id && JSON.stringify(line.flavors) === JSON.stringify(flavors));
+  if (existing) existing.quantity++;
+  else lines.push({ productId: id, quantity: 1, flavors });
+  requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Estoque insuficiente para este pedido.');
+  await local.updateDraft(user.uid, expectedRevision, lines);
+  await refresh();
+}
+async function loadAdmin() {
+  const version = ++admin.request;
+  const { date, tab } = admin;
+  admin.error = null;
+  try {
+    const [data, audit] = await Promise.all([api.admin({ action: 'overview', date }),
+      tab === 'audit' ? api.admin({ action: 'audit' }) : Promise.resolve(admin.audit)]);
+    if (version !== admin.request) return;
+    Object.assign(admin, { data, audit });
+  } catch (error) {
+    if (version !== admin.request) return;
+    admin.error = errorText(error);
+  }
+  draw();
+}
+async function mutate(data) {
+  await api.admin(data);
+  closeModal();
+  message('Alteração salva.');
+  await loadAdmin();
+  await context();
+}
+function currentStore(id) { return admin.data?.stores.find(store => store.id === id); }
+
+const clicks = {
+  'reload': () => location.reload(),
+  'reload-context': context,
+  'retry-open': sendOpening,
+  'retry-sync': () => flush(true),
+  'dismiss': closeModal,
+  'print': () => window.print(),
+  'jump-order': () => document.querySelector('#pedido')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+  'logout': async () => {
+    const current = await local.state();
+    requireValue(current.shift?.uid !== user.uid && current.intent?.uid !== user.uid, 'Sincronize e feche o turno antes de sair.');
+    await api.logout();
+  },
+  'navigate': async ({ id }) => {
+    view = id;
+    if (id === 'history') { historyLimit = 50; await refresh(); }
+    if (id === 'admin') { draw(); await loadAdmin(); }
+    else draw();
+    window.scrollTo(0, 0);
+  },
+  'reset-password': () => modalForm('Redefinir senha', '<label>E-mail<input name="email" type="email" autocomplete="email" required></label>', 'Enviar instruções', async data => {
+    try { await api.reset(data.get('email').trim()); }
+    catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
+    closeModal();
+    message('Se houver uma conta para este e-mail, as instruções serão enviadas.');
+  }),
+  'category': ({ id }) => { category = id; draw(); },
+  'payment': ({ id }) => { payment = id; draw(); },
+  'clear-cart': async () => { await local.updateDraft(user.uid, register.revision, []); await refresh(); },
+  'quantity': async ({ id, delta }) => {
+    const lines = structuredClone(draft()?.lines ?? []);
+    const index = Number(id);
+    if (!lines[index]) return;
+    lines[index].quantity += Number(delta);
+    if (!lines[index].quantity) lines.splice(index, 1);
+    if (lines.length) requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Estoque insuficiente para este pedido.');
+    await local.updateDraft(user.uid, register.revision, lines);
+    await refresh();
+  },
+  'add-product': async ({ id }) => {
+    const product = shift().catalog.find(entry => entry.id === id);
+    if (!product.options) return addProduct(id, []);
+    const revision = register.revision;
+    const flavors = shift().catalog.filter(entry => entry.category === 'churros' && !entry.options);
+    modalForm(product.name, Array.from({ length: product.options }, (_, index) =>
+      `<label>Sabor ${index + 1}<select name="flavor" aria-label="Sabor ${index + 1}" required>${option('', 'Selecione')}${flavors.map(f => option(f.id, f.name)).join('')}</select></label>`).join(''), 'Adicionar ao pedido',
+    async data => { await addProduct(id, data.getAll('flavor'), revision); closeModal(); });
+  },
+  'last-sale': () => modalForm('Comprovante de venda', receipt(lastSale, shift(), !!selectedSale()?.recordedAt)),
+  'last-close': () => {
+    const closed = register.lastClose;
+    if (closed?.uid !== user.uid) return;
+    modalForm('Fechamento de turno', `<p>${esc(closed.storeName)} · ${esc(closed.terminalName)}</p>${closingDetails(closed.closing)}
+      <button type="button" class="secondary" data-action="print">Imprimir</button>`);
+  },
+  'history-more': async () => { historyLimit += 50; await refresh(); },
+  'event-detail': ({ id }) => {
+    if (view === 'admin') {
+      const event = admin.events?.rows.find(row => row.id === id);
+      if (event) modalForm(actionName[event.kind], receipt(event, admin.events.shift, true));
+      return;
+    }
+    const row = localRows.find(item => item.id === id);
+    if (row) modalForm(actionName[row.display.kind], receipt(row.display, shift(), !!row.recordedAt));
+  },
+  'void': ({ id }) => {
+    const row = localRows.find(item => item.id === id);
+    if (!row) return;
+    modalForm('Estornar venda', `<p>${brl(row.display.amount)} · Confira o reembolso antes de confirmar.</p>${reasonField()}
+      <label class="check"><input type="checkbox" name="restock">Devolver os churros ao estoque</label>`, 'Registrar estorno', async data => {
+      await saveOperation({ kind: 'void', saleId: id, reason: data.get('reason'), restock: data.has('restock') });
+      closeModal();
+    });
+  },
+  'stock': () => {
+    const { stock, nextSeq } = shift();
+    modalForm('Contar estoque', numberInput('count', 'Churros disponíveis', stock) + reasonField(), 'Salvar contagem', async data => {
+      await saveOperation({ kind: 'stock', count: Number(data.get('count')), reason: data.get('reason'), expectedSeq: nextSeq });
+      closeModal();
+    });
+  },
+  'close': () => {
+    const active = shift();
+    modalForm('Contar e fechar turno', `<p>Saldo esperado em dinheiro <strong>${brl(expectedCash(active))}</strong></p>` +
+      moneyInput('amount', 'Dinheiro contado') + reasonField(false) + '<p>Informe o motivo se houver diferença. Esta ação encerra as vendas neste aparelho.</p>',
+    'Confirmar fechamento', async data => {
+      await saveOperation({ kind: 'close', countedCash: parseMoney(data.get('amount')), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
+      closeModal();
+    });
+  },
+  'backup': async () => {
+    const active = shift();
+    if (!active) return;
+    const limit = active.nextSeq - active.acknowledged - 1;
+    const rows = await local.history(active.id, active.nextSeq, limit);
+    requireValue(rows.length === limit, 'A fila local está incompleta.');
+    download(`fila-${active.id}.json`, 'application/json', JSON.stringify({ version: 1,
+      installationId: active.installationId, storeId: active.storeId, shiftId: active.id, uid: active.uid,
+      acknowledged: active.acknowledged, events: rows.reverse().map(row => row.raw) }, null, 2));
+  },
+  'admin-tab': async ({ id }) => { admin.tab = id; draw(); if (id === 'audit' || !admin.data) await loadAdmin(); },
+  'refresh-admin': async () => { admin.detail = null; admin.events = null; await loadAdmin(); },
+  'select-admin-store': ({ id }) => { admin.storeId = id; draw(); },
+  'export-report': () => download(`churreria-${admin.date}.csv`, 'text/csv;charset=utf-8', reportCsv(admin.date, admin.data.stores)),
+  'admin-shifts': async ({ id }) => {
+    const detail = { id, name: currentStore(id).name };
+    admin.detail = detail;
+    admin.events = null;
+    draw();
+    detail.rows = await api.admin({ action: 'shifts', storeId: id, date: admin.date });
+    if (admin.detail === detail) {
+      draw();
+      document.querySelector('#admin-detail')?.scrollIntoView({ block: 'nearest' });
+    }
+  },
+  'admin-events': async ({ id, store }) => {
+    const selected = { id, store, shift: admin.detail.rows.find(row => row.id === id), rows: [] };
+    admin.events = selected;
+    await loadEvents(selected);
+  },
+  'admin-events-more': () => loadEvents(admin.events),
+  'rename-store': ({ id }) => modalForm('Editar unidade',
+    `<label>Nome<input name="name" maxlength="70" required value="${esc(currentStore(id).name)}"></label>`, 'Salvar',
+    data => mutate({ action: 'store', storeId: id, name: data.get('name') })),
+  'edit-user': ({ id }) => modalForm(id ? 'Editar acesso' : 'Conceder acesso', userFields(admin.data.users.find(person => person.uid === id), admin.data.stores), 'Salvar acesso',
+    data => mutate({ action: 'user', name: data.get('name'), email: data.get('email'), role: data.get('role'), active: data.has('active'), stores: data.getAll('store') })),
+  'edit-terminal': ({ id, store }) => {
+    const item = currentStore(store).terminals.find(terminal => terminal.id === id);
+    modalForm(id ? 'Editar caixa' : 'Adicionar caixa', `<label>Nome<input name="name" maxlength="70" required value="${esc(item?.name)}"></label>
+      <label class="check"><input type="checkbox" name="active"${item?.active === false ? '' : ' checked'}>Caixa ativo</label>
+      ${item?.installationId ? '<label class="check"><input type="checkbox" name="unbind">Desvincular aparelho atual</label>' : ''}`, 'Salvar caixa',
+    data => mutate({ action: 'terminal', storeId: store, terminalId: id ?? crypto.randomUUID(), name: data.get('name'), active: data.has('active'), unbind: data.has('unbind') }));
+  },
+  'starter-catalog': ({ store }) => modalForm('Catálogo base', '<p>O catálogo base usa os preços padrão do sistema anterior. Confira os valores desta unidade antes de abrir o turno.</p>' +
+    `<ul class="list">${starterCatalog.map(product => `<li>${esc(product.name)} <strong>${brl(product.price)}</strong></li>`).join('')}</ul>`, 'Usar catálogo base',
+    () => mutate({ action: 'catalog', storeId: store, catalog: starterCatalog, revision: currentStore(store).catalogRevision })),
+  'edit-product': ({ id, store }) => {
+    const { catalog: saved, catalogRevision: revision } = currentStore(store);
+    modalForm(id ? 'Editar produto' : 'Adicionar produto', productFields(saved.find(product => product.id === id)), 'Salvar produto', data => {
+      let catalog;
+      if (data.has('remove')) catalog = saved.filter(product => product.id !== id);
+      else {
+        const product = { id: id ?? crypto.randomUUID(), name: data.get('name'), price: parseMoney(data.get('price')),
+          category: data.get('category'), units: Number(data.get('units')), options: Number(data.get('options')) };
+        catalog = id ? saved.map(item => item.id === id ? product : item) : [...saved, product];
+      }
+      return mutate({ action: 'catalog', storeId: store, catalog, revision });
+    });
+  }
+};
+for (const kind of ['cash-in', 'cash-out']) {
+  clicks[kind] = () => modalForm('Registrar ' + actionName[kind].toLowerCase(), moneyInput('amount', 'Valor em dinheiro') + reasonField(),
+    'Registrar', async data => {
+      await saveOperation({ kind, amount: parseMoney(data.get('amount')), reason: data.get('reason') });
+      closeModal();
+    });
+}
+async function loadEvents(selected) {
+  const rows = await api.admin({ action: 'events', shiftId: selected.id, storeId: selected.store, from: selected.rows.at(-1)?.seq ?? 0 });
+  selected.rows.push(...rows);
+  selected.more = rows.length === 150;
+  if (admin.events === selected) draw();
+}
+
+const forms = {
+  login: async data => { await api.login(data.get('email').trim(), data.get('password')); },
+  open: async data => {
+    requireValue(navigator.onLine, 'Conecte o aparelho para abrir o turno.');
+    await local.startIntent(user.uid, data.get('storeId'), data.get('terminalId'), parseMoney(data.get('openingCash')));
+    await refresh();
+    await sendOpening();
+  },
+  sale: async (_, form) => {
+    const active = priced();
+    requireValue(active && draft().id === form.dataset.draft, 'O pedido mudou. Confira o carrinho.');
+    const payments = payment === 'split' ? Object.fromEntries(METHODS.map(method => [method, parseMoney(split[method], true)]))
+      : { [payment]: active.amount };
+    if (payment === 'cash' && tendered.trim()) requireValue(parseMoney(tendered) >= active.amount, 'O dinheiro recebido é menor que o total.');
+    await saveOperation({ kind: 'sale', draftId: draft().id, revision: register.revision, payments });
+  },
+  modal: data => modal?.(data)
+};
+
+document.addEventListener('click', event => {
+  const target = event.target.closest('[data-action]');
+  const handler = clicks[target?.dataset.action];
+  if (!handler || target.disabled) return;
+  if (target.closest('dialog') || ['print', 'dismiss'].includes(target.dataset.action)) target.blur();
+  if (['dismiss', 'print', 'jump-order'].includes(target.dataset.action)) handler(target.dataset);
+  else act(() => handler(target.dataset));
+});
+document.addEventListener('submit', event => {
+  const form = event.target;
+  const handler = forms[form.dataset.form];
+  if (!handler) return;
+  event.preventDefault();
+  const data = new FormData(form);
+  if (busy) return;
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  act(async () => {
+    try { await handler(data, form); }
+    finally { if (button?.isConnected) button.disabled = false; }
+  });
+});
+document.addEventListener('input', event => {
+  const target = event.target;
+  if (target.id === 'product-search') { query = target.value; draw(); return; }
+  if (target.form?.dataset.form !== 'sale') return;
+  if (target.name === 'tendered') {
+    tendered = target.value;
+    const output = document.querySelector('#change-value');
+    try { output.textContent = 'Troco ' + brl(Math.max(0, parseMoney(tendered, true) - (priced()?.amount ?? 0))); }
+    catch { output.textContent = 'Troco —'; }
+  } else if (METHODS.includes(target.name)) split[target.name] = target.value;
+});
+document.addEventListener('change', event => {
+  if (event.target.id === 'open-store') { storeId = event.target.value; draw(); }
+  if (event.target.id === 'report-date' && event.target.value) {
+    Object.assign(admin, { date: event.target.value, data: null, detail: null, events: null });
+    draw();
+    sideTask(loadAdmin());
+  }
+});
+dialog.addEventListener('cancel', () => { modal = null; });
+window.addEventListener('online', () => {
+  retryAt = 0;
+  drawBadge();
+  if (register?.intent && user) sideTask(sendOpening());
+  if (!session || !shift()) sideTask(context());
+  sideTask(flush());
+});
+window.addEventListener('offline', drawBadge);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { sideTask(refresh()); sideTask(flush()); }
+});
+observe();
+function observe() {
+  local.observeLocal(() => sideTask(refresh()));
+  setInterval(() => {
+    if (register?.intent?.uid === user?.uid && register?.intent && Date.now() >= openingRetryAt) {
+      sideTask(sendOpening());
+    }
+    sideTask(flush());
+  }, 5000);
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+async function init() {
+  try {
+    register = await local.storageReady();
+    api = await connect();
+    if (!api) {
+      app.innerHTML = boot('Firebase ainda não configurado', true);
+      return;
+    }
+    api.watch(async account => {
+      const previousUid = user?.uid;
+      user = account;
+      if (previousUid !== account?.uid) {
+        session = null;
+        loadingError = null;
+        view = 'sale';
+        lastSale = null;
+        admin.request++;
+        Object.assign(admin, { data: null, audit: null, detail: null, events: null, tab: 'overview' });
+        closeModal();
+      }
+      await refresh();
+      draw();
+      if (!account) return;
+      await context();
+      if (register.intent?.uid === account.uid) await sideTask(sendOpening());
+      await sideTask(flush());
+    });
+  } catch {
+    app.innerHTML = boot('Não foi possível abrir o armazenamento local', true);
+  }
+}
+init();

@@ -1,0 +1,27 @@
+{
+  "name": "churreria-os-v2",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build && node scripts/service-worker.mjs",
+    "preview": "vite preview --host 0.0.0.0 --port 4173 --strictPort",
+    "test": "node --test test/*.test.mjs",
+    "test:integration": "VITE_USE_EMULATORS=1 npm run build && firebase emulators:exec --project demo-churreria-os --only auth,firestore,functions,hosting 'node functions/seed.mjs --demo && node --test test/firebase.integration.mjs test/browser.integration.mjs'",
+    "demo:seed": "node functions/seed.mjs --demo"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.4",
+    "firebase-tools": "^15.4.0",
+    "playwright": "^1.58.0",
+    "vite": "^7.3.1"
+  },
+  "dependencies": {
+    "@firebase/app": "^0.16.2",
+    "@firebase/auth": "^1.13.6",
+    "@firebase/functions": "^0.14.0"
+  }
+}
