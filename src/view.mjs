@@ -65,8 +65,9 @@ export function status(shift, online, opening, sending) {
   if (opening) return '<span class="badge amber">Abertura pendente</span>';
   return '<span class="badge green">Conectado</span>';
 }
-export function openingPage(stores, storeId, lastClose, intent, occupied, loadError) {
+export function openingPage(stores, storeId, lastClose, intent, occupied, loadError, pinEmployee = false) {
   const selected = stores.find(store => store.id === storeId) ?? stores[0];
+  const assigned = pinEmployee && selected?.terminals.find(terminal => terminal.id === 'caixa-01');
   return header('Abrir turno', 'Vendas, estoque e caixa ficam vinculados a este turno.') + `
     ${lastClose ? `<div class="notice success">Turno anterior fechado e sincronizado. <button class="quiet" data-action="last-close">Ver fechamento</button></div>` : ''}
     ${loadError ? `<div class="notice failure">${esc(loadError)} <button class="quiet" data-action="reload-context">Recarregar</button></div>` : ''}
@@ -74,9 +75,12 @@ export function openingPage(stores, storeId, lastClose, intent, occupied, loadEr
     ${occupied ? panelEmpty('Turno em andamento', 'Entre com a conta que abriu o turno neste aparelho.') :
       intent ? '<p class="notice">Existe uma abertura pendente. Retome com os mesmos dados.</p><button class="primary" data-action="retry-open">Retomar abertura</button>' :
       !selected ? panelEmpty('Nenhuma unidade disponível', 'Confira o acesso com a administração.') :
+      pinEmployee && !assigned ? panelEmpty(selected.name, 'Caixa 01 indisponível neste aparelho.') :
       `<form data-form="open">
+        ${pinEmployee ? `<p><strong>${esc(selected.name)} · ${esc(assigned.name)}</strong></p>
+          <input type="hidden" name="storeId" value="${esc(selected.id)}"><input type="hidden" name="terminalId" value="${esc(assigned.id)}">` : `
         <label>Unidade<select id="open-store" name="storeId" aria-label="Unidade">${stores.map(store => option(store.id, store.name, store.id === selected.id)).join('')}</select></label>
-        <label>Caixa<select name="terminalId" aria-label="Caixa" required>${selected.terminals.length ? selected.terminals.map(t => option(t.id, t.name)).join('') : option('', 'Nenhum caixa disponível neste aparelho')}</select></label>
+        <label>Caixa<select name="terminalId" aria-label="Caixa" required>${selected.terminals.length ? selected.terminals.map(t => option(t.id, t.name)).join('') : option('', 'Nenhum caixa disponível neste aparelho')}</select></label>`}
         ${moneyInput('openingCash', 'Dinheiro de abertura', '0,00')}
         <button type="submit" class="primary"${selected.terminals.length ? '' : ' disabled'}>Abrir turno</button>
       </form>`}

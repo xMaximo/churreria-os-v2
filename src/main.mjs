@@ -55,7 +55,7 @@ function draw() {
   if (view === 'admin' && isAdmin) content = adminPage(admin);
   else if (!active) content = openingPage(session?.stores ?? [], storeId,
     register?.lastClose?.uid === user.uid ? register.lastClose : null, register?.intent?.uid === user.uid ? register.intent : null,
-    !!register?.shift || (!!register?.intent && register.intent.uid !== user.uid) || session?.occupied, loadingError);
+    !!register?.shift || (!!register?.intent && register.intent.uid !== user.uid) || session?.occupied, loadingError, user.uid.startsWith('employee-'));
   else if (view === 'cash') content = cashPage(active);
   else if (view === 'history') content = historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit);
   else content = salePage({ shift: active, draft: draft(), priced: priced(), payment, split, tendered, category, query, lastSale });

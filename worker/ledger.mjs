@@ -70,6 +70,7 @@ export async function openShift(db, uid, input) {
       'A abertura já existe com outros dados.', 'already-exists');
       return existing;
     }
+    requireValue(!user.pinDigest || terminalId === 'caixa-01', 'Sem acesso a este caixa.', 'permission-denied');
     requireValue(shop?.active && terminal?.active, 'Unidade ou caixa indisponível.', 'failed-precondition');
     requireValue(!device?.active && !terminal.activeShiftId, 'Já existe um turno nesse caixa ou aparelho.', 'failed-precondition');
     requireValue(!terminal.installationId || terminal.installationId === installationId,
