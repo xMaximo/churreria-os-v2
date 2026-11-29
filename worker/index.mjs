@@ -1,0 +1,40 @@
+import { businessDate, DomainError, requireValue } from '../shared/domain.mjs';
+import { authSettings, authenticate } from './auth.mjs';
+import { manage, publishReports } from './admin.mjs';
+import { context, openShift, record } from './ledger.mjs';
+
+const routes = new Map([
+  ['/api/sessionContext', context], ['/api/startShift', openShift], ['/api/postOperation', record], ['/api/adminConsole', manage]
+]);
+const statuses = { 'invalid-argument': 400, 'failed-precondition': 400, 'unauthenticated': 401,
+  'permission-denied': 403, 'not-found': 404, 'already-exists': 409, 'unavailable': 503 };
+const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+function response(result, status = 200) { return Response.json(result, { status, headers }); }
+
+export default {
+  async fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    try {
+      if (pathname === '/api/config' && request.method === 'GET') return response(authSettings(env));
+      const route = routes.get(pathname);
+      requireValue(route && request.method === 'POST', 'Operação indisponível.', 'not-found');
+      const uid = await authenticate(request, env);
+      requireValue(Number(request.headers.get('content-length') ?? 0) <= 64_000, 'Operação muito grande.');
+      const body = await request.text();
+      requireValue(body.length <= 64_000, 'Operação muito grande.');
+      let data;
+      try { data = JSON.parse(body); } catch { throw new DomainError('Operação inválida.'); }
+      requireValue(data && typeof data === 'object' && !Array.isArray(data), 'Operação inválida.');
+      return response({ result: await route(env.DB, uid, data) });
+    } catch (error) {
+      if (error instanceof DomainError) {
+        return response({ error: { code: error.code, message: error.message } }, statuses[error.code] ?? 500);
+      }
+      console.error('Falha no serviço de caixa', error);
+      return response({ error: { code: 'internal', message: 'Serviço temporariamente indisponível.' } }, 500);
+    }
+  },
+  async scheduled(event, env) {
+    await publishReports(env.DB, businessDate(event.scheduledTime - 86_400_000));
+  }
+};

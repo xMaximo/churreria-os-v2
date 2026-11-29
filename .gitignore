@@ -6,7 +6,9 @@ firestore-debug*.log
 ui-debug*.log
 .env*
 !.env.example
-functions/.env*
 coverage/
 test-results/
 service-account*.json
+.wrangler/
+.wrangler-deploy.json
+.dev.vars*

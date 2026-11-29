@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as local from '../src/local.mjs';
-import { blankTotals, starterCatalog } from '../functions/domain.mjs';
+import { blankTotals, starterCatalog } from '../shared/domain.mjs';
 
 test('fila durável, exclusão mútua, estorno e fechamento ordenado', async () => {
   const uid = 'cashier';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blankTotals, businessDate, dateId, normalizeEvent, postEvent, priceLines, starterCatalog } from '../functions/domain.mjs';
+import { blankTotals, businessDate, dateId, normalizeEvent, postEvent, priceLines, starterCatalog } from '../shared/domain.mjs';
 import { parseMoney } from '../src/view.mjs';
 import { reportCsv } from '../src/admin-view.mjs';
 

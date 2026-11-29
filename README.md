@@ -1,61 +1,42 @@
 # Churrería OS 2.0
 
-PDV instalável para Android e iPhone. Operação em português do Brasil, valores em centavos e datas de caixa em America/Sao_Paulo. Cada uma das sete unidades tem equipe, catálogo, caixas, turnos e relatórios próprios. A administração tem visão consolidada.
+PDV instalável para Android e iPhone com duas unidades, **Cachoeira e Ingleses**. A primeira configuração provisiona um caixa por unidade. A interface usa português do Brasil, os valores são calculados em centavos e o dia de caixa segue o horário de São Paulo.
 
 ## Executar e testar
 
-Requisitos locais: Node.js 22, npm e Java 21. Para testes de navegador, instale Chromium e WebKit com as dependências recomendadas pelo Playwright.
+Use Node.js 22 ou superior. Instale os navegadores apenas para rodar a suíte de integração.
 
 ```sh
 npm ci
-npm ci --prefix functions
 npm test
 npx playwright install --with-deps chromium webkit
 TEST_WEBKIT=1 npm run test:integration
 ```
 
-O teste integrado usa Auth, Firestore, Functions e Hosting em emuladores descartáveis. Para experimentar manualmente, execute a primeira linha abaixo, mantenha o processo rodando e, em outro terminal, execute a última linha.
+O teste integrado inicia o emulador de Firebase Authentication, um Worker local e um D1 descartável. Para experimentar o caixa, rode `npm run demo` e abra `http://127.0.0.1:8787` no computador que executa o servidor. A conta `admin@churreria.test` com senha `Demo-Churros-2026!` funciona apenas no emulador. As vendas desse ambiente são descartadas ao encerrá-lo.
 
-```sh
-VITE_USE_EMULATORS=1 npm run build
-npx firebase emulators:start --project demo-churreria-os --only auth,firestore,functions,hosting
-npm run demo:seed
-```
+## Ativação de produção
 
-No computador que roda os emuladores, abra `http://127.0.0.1:5000`. Use `admin@churreria.test` ou `caixa@churreria.test` com senha `Demo-Churros-2026!`. Essas contas funcionam exclusivamente no emulador. A segunda conta tem acesso somente à Unidade 01.
-
-## Ativação em um projeto Firebase exclusivo da versão 2
-
-1. Selecione o projeto Firebase da empresa dedicado à versão 2. Habilite Authentication por e-mail e senha, Firestore em modo nativo e Hosting. Cloud Functions de segunda geração e Cloud Scheduler exigem faturamento habilitado. Configure a localização de Firestore antes da primeira gravação. As funções usam `southamerica-east1`.
-2. Em Firebase Authentication, crie a primeira conta administrativa e inclua o domínio do Hosting na lista de domínios autorizados. Use identidade da equipe ou CI e Application Default Credentials para o provisionamento. Guarde segredos fora do repositório.
-3. Provisione as sete unidades com os nomes reais. O script é transacional, cria apenas os documentos ausentes e exige confirmação explícita do projeto. O catálogo real é definido no painel.
+1. Em um projeto Firebase **Spark** dedicado à versão 2, habilite Authentication por e-mail e senha, registre um aplicativo web e crie a primeira conta administrativa em **Authentication → Usuários**. Copie o UID dessa conta e os campos públicos `projectId`, `apiKey` e `appId` do aplicativo.
+2. Autentique o Wrangler na conta Cloudflare que hospedará a versão 2, usando `npx wrangler login`. Caso use uma identidade de CI, disponibilize a autorização Cloudflare no armazenamento de segredos desse ambiente. A implantação cria ou usa o D1 dedicado `churreria-os-v2`, registra as duas unidades, provisiona a conta inicial e publica o Worker com sua tarefa diária. A criação solicita o leste da América do Norte como localização preferencial para o D1. A conta mantém o fuso de São Paulo para os relatórios.
 
 ```sh
 export FIREBASE_PROJECT_ID="ID_DO_PROJETO_V2"
-export CONFIRM_V2_PROJECT="$FIREBASE_PROJECT_ID"
+export FIREBASE_API_KEY="CHAVE_WEB_PUBLICA"
+export FIREBASE_APP_ID="ID_WEB_PUBLICO"
+export ADMIN_UID="UID_DA_CONTA_EXISTENTE_NO_FIREBASE"
 export ADMIN_EMAIL="EMAIL_DA_CONTA_EXISTENTE"
-export STORE_NAMES_JSON='["Unidade A","Unidade B","Unidade C","Unidade D","Unidade E","Unidade F","Unidade G"]'
-node functions/seed.mjs
-npm run build
-npx firebase deploy --project "$FIREBASE_PROJECT_ID" --only firestore,functions,hosting
+npm run deploy
 ```
 
-4. No painel, revise catálogos e cadastre os caixas necessários. Crie as contas dos operadores no Firebase Authentication e vincule cada conta às unidades permitidas pela aba Equipe. Instale o aplicativo antes de abrir o primeiro turno. Use a opção de instalar aplicativo do Chrome no Android e **Compartilhar → Adicionar à Tela de Início** no Safari do iPhone. Abra o turno online no aplicativo instalado e registre a contagem inicial de estoque. Confirme o fluxo em tablet Android, celular Android e iPhone antes da entrada em operação. Para trocar de aparelho, sincronize o fechamento e desvincule o caixa no painel.
-5. Habilite backups programados do Firestore conforme a retenção aprovada pela empresa. Restrinja IAM da conta de runtime aos serviços usados e preserve o acesso ao Cloud Logging para acompanhar falhas de agendamento e sincronização. A publicação de relatórios é registrada no Firestore e consultada no painel.
-
-A configuração web pública é lida de `/__/firebase/init.json` quando servido por Firebase Hosting, e fica disponível localmente para a inicialização offline. Em outro ambiente HTTPS, use os campos públicos que constam em `.env.example`. Reconstrua o bundle sem `VITE_USE_EMULATORS` para produção. Os dados, credenciais e catálogo em uso no sistema anterior ficam fora do provisionamento.
+3. Em **Authentication → Settings → Authorized domains**, adicione o domínio do Worker para os fluxos de autenticação. Abra a URL publicada e entre com a conta inicial. No painel, ajuste o catálogo de cada unidade e vincule as contas dos operadores pelos respectivos UIDs do Firebase. Cada loja começa com estoque zero. Confira preços e conte o estoque no caixa antes de receber vendas.
+4. Instale a PWA antes de abrir o primeiro turno. No Chrome do Android, use **Instalar app**. No Safari do iPhone, use **Compartilhar → Adicionar à Tela de Início**. Teste a abertura, uma venda offline e o fechamento no aparelho definitivo. Para trocar de aparelho, sincronize o fechamento e desvincule o caixa no painel.
 
 ## Operação e integridade
 
-- O primeiro acesso, a abertura de turno e o painel administrativo exigem internet. Em um turno já aberto, carrinho, vendas, contagem, suprimentos, sangrias, estornos e solicitação de fechamento ficam em IndexedDB. O aplicativo só exibe a confirmação local depois que a transação de armazenamento é concluída.
-- Cada pedido recebe seu identificador ao ganhar o primeiro item. Sequência, venda, baixa de estoque e limpeza do pedido são gravadas na mesma transação local. Uma venda repetida usa o mesmo identificador e recebe o comprovante anterior. Uma alteração de conteúdo ou sequência é recusada. Uma caixa ocupa um aparelho por vez e o turno fica associado à conta que o abriu.
-- Todas as gravações passam por Cloud Functions. As regras do Firestore recusam acesso direto dos clientes. As funções verificam a conta, a unidade, o vínculo e o catálogo do turno. O recebimento de uma operação grava o lançamento, atualiza os acumulados e, no fechamento, libera o caixa na mesma transação Firestore.
-- Venda em dinheiro, Pix, débito, crédito e pagamento misto são registros de recebimentos efetuados fora do aplicativo. Estornos registram motivo, operador, venda original e devolução opcional ao estoque. O aplicativo não executa cobranças, reembolsos bancários ou emissão fiscal.
-- Ao voltar a conexão ou reabrir o aplicativo, mantenha-o visível até a fila zerar. A fila pode ser reenviada manualmente. Se o estado mostrar bloqueio, conserve o aparelho e exporte a fila para análise da administração. O arquivo contém operações financeiras: envie por um canal interno autorizado. Autoexportação ou importação por usuários não está habilitada. A exclusão de dados do navegador, remoção do aplicativo ou perda física do aparelho pode eliminar vendas ainda sem cópia no servidor.
-- O fechamento registra dinheiro esperado, contagem, diferença e justificativa. Um turno pertence ao dia em que foi aberto, mesmo quando termina após a meia-noite. As operações pendentes são processadas antes do fechamento. O relatório fica disponível no painel com exportação CSV. O Cloud Scheduler publica o dia anterior às 03h20 de São Paulo. Qualquer operação tardia atualiza a revisão do mesmo relatório. O painel identifica relatórios que ainda têm turnos abertos.
-
-## Arquivos
-
-- `src/` contém interface, PWA, fila local e cliente Firebase.
-- `functions/` contém validação, transações, administração, provisionamento e relatórios.
-- `test/` contém os testes de domínio, IndexedDB, integração Firebase e navegadores.
+- O primeiro acesso, a abertura do turno e o painel administrativo exigem conexão. Num turno aberto, carrinho, vendas, estoque, suprimentos, sangrias, estornos e solicitação de fechamento são gravados em IndexedDB. A tela confirma uma operação depois da conclusão da transação local.
+- A operação mantém seu identificador e sua sequência ao reenviar. O Worker autentica a conta do Firebase, verifica unidade, turno e catálogo, e usa transações D1 com verificação de concorrência e sequência única. Para cada venda, o lançamento, o estado do turno e os totais diários são gravados juntos.
+- O fechamento registra dinheiro esperado, contagem, diferença e justificativa. As operações pendentes são processadas antes do fechamento. O turno pertence ao dia em que foi aberto, inclusive se terminar depois da meia-noite.
+- O Worker publica o relatório do dia anterior às 06h20 UTC, correspondentes a 03h20 em São Paulo no fuso atual. Operações tardias revisam o relatório. A administração pode consultar turnos e operações e exportar os totais em CSV.
+- A fila retoma após a reconexão quando o aplicativo está aberto. Se houver bloqueio, preserve o aparelho e exporte as operações pendentes por um canal interno autorizado. Limpar o armazenamento do navegador ou perder o aparelho antes da sincronização pode eliminar a única cópia local de uma venda.
+- Pix, dinheiro e cartão são registros de recebimentos feitos fora do aplicativo. Cada estorno registra o motivo, o operador, o lançamento original e a devolução opcional ao estoque.

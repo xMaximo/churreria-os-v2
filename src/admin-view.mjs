@@ -1,4 +1,4 @@
-import { METHODS } from '../functions/domain.mjs';
+import { METHODS } from '../shared/domain.mjs';
 import { actionName, brl, categories, closingDetails, dayLabel, esc, eventsTable, header,
   hour, moneyInput, numberInput, option, panelEmpty, paymentName } from './view.mjs';
 
@@ -7,7 +7,7 @@ const net = row => row.totals.gross - row.totals.voided;
 export function adminPage({ date, tab, data, error, audit, detail, events, storeId }) {
   const nav = `<div class="chips admin-tabs">${Object.entries(tabs).map(([id, text]) => `<button class="chip${tab === id ? ' selected' : ''}" aria-pressed="${tab === id}" data-action="admin-tab" data-id="${id}">${text}</button>`).join('')}</div>`;
   const datePicker = `<label class="date-picker">Data do relatório<input id="report-date" type="date" value="${esc(date)}" required></label>`;
-  const title = header('Painel administrativo', 'Acompanhe caixa, vendas e acessos das sete unidades.', datePicker) + nav;
+  const title = header('Painel administrativo', 'Acompanhe caixa, vendas e acessos de Cachoeira e Ingleses.', datePicker) + nav;
   if (error) return title + `<div class="notice failure">${esc(error)} <button data-action="refresh-admin" class="quiet">Tentar novamente</button></div>`;
   if (!data) return title + '<p class="notice">Carregando dados das unidades…</p>';
   if (tab === 'audit') {
@@ -16,14 +16,14 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
         panelEmpty('Sem alterações', 'As próximas alterações administrativas aparecerão aqui.')}</section>`;
   }
   if (tab === 'users') {
-    return title + `<section class="card section"><div class="card-heading"><div><h2>Equipe</h2><p>Vincule contas do Firebase Authentication às unidades.</p></div>
+    return title + `<section class="card section"><div class="card-heading"><div><h2>Equipe</h2><p>Vincule o UID de cada conta do Firebase Authentication às unidades.</p></div>
       <button class="primary" data-action="edit-user">Conceder acesso</button></div>
       <ul class="list">${data.users.map(user => `<li><div><strong>${esc(user.name)}</strong><small>${esc(user.email)} · ${user.role === 'admin' ? 'Administração' : 'Operação de caixa'}${user.active ? '' : ' · Inativo'}</small></div>
       <button data-action="edit-user" data-id="${esc(user.uid)}" class="secondary">Editar</button></li>`).join('')}</ul></section>`;
   }
   if (tab === 'stores') {
     const store = data.stores.find(s => s.id === storeId) ?? data.stores[0];
-    if (!store) return title + panelEmpty('Sem unidades', 'Provisione as sete unidades no Firebase.');
+    if (!store) return title + panelEmpty('Sem unidades', 'Confira a configuração do banco de dados.');
     return title + `<div class="store-grid"><section class="card section"><h2>Unidades</h2><ul class="list">${data.stores.map(entry => `<li>
       <button class="text-link" data-action="select-admin-store" data-id="${esc(entry.id)}"${entry.id === store.id ? ' aria-current="true"' : ''}>${esc(entry.name)}</button></li>`).join('')}</ul></section>
       <div><section class="card section"><div class="card-heading"><h2>${esc(store.name)}</h2><button class="secondary" data-action="rename-store" data-id="${esc(store.id)}">Editar nome</button></div>
@@ -61,7 +61,8 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
 }
 
 export function userFields(user, stores) {
-  return `<label>E-mail da conta<input name="email" type="email" value="${esc(user?.email)}" required ${user ? 'readonly' : ''}></label>
+  return `<label>UID do Firebase<input name="uid" maxlength="128" value="${esc(user?.uid)}" required ${user ? 'readonly' : ''}></label>
+    <label>E-mail da conta<input name="email" type="email" value="${esc(user?.email)}" required ${user ? 'readonly' : ''}></label>
     <label>Nome<input name="name" maxlength="70" value="${esc(user?.name)}" required></label>
     <label>Perfil<select name="role">${option('cashier', 'Operação de caixa', user?.role === 'cashier')}${option('admin', 'Administração', user?.role === 'admin')}</select></label>
     <fieldset><legend>Unidades do operador</legend>${stores.map(store => `<label class="check"><input type="checkbox" name="store" value="${esc(store.id)}"${user?.stores.includes(store.id) ? ' checked' : ''}>${esc(store.name)}</label>`).join('')}</fieldset>

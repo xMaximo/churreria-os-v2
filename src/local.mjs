@@ -1,4 +1,4 @@
-import { normalizeEvent, postEvent, requireValue, whole } from '../functions/domain.mjs';
+import { normalizeEvent, postEvent, requireValue, whole } from '../shared/domain.mjs';
 
 const KEY = 'register';
 let opening;

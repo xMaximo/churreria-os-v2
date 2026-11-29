@@ -1,4 +1,4 @@
-import { businessDate, expectedCash, METHODS } from '../functions/domain.mjs';
+import { businessDate, expectedCash, METHODS } from '../shared/domain.mjs';
 
 export const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');

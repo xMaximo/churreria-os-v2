@@ -1,5 +1,4 @@
 export const TIME_ZONE = 'America/Sao_Paulo';
-export const REGION = 'southamerica-east1';
 export const METHODS = ['pix', 'debit', 'credit', 'cash'];
 export const MAX_MONEY = 20_000_000;
 
@@ -33,10 +32,11 @@ export function whole(value, min = 0, max = MAX_MONEY) {
   requireValue(Number.isSafeInteger(value) && value >= min && value <= max, 'Valor fora do intervalo permitido.');
   return value;
 }
+const reportDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+});
 export function businessDate(ms = Date.now()) {
-  const [month, day, year] = new Intl.DateTimeFormat('en-US', {
-    timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
-  }).format(ms).split('/');
+  const [month, day, year] = reportDate.format(ms).split('/');
   return `${year}-${month}-${day}`;
 }
 export function dateId(value) {

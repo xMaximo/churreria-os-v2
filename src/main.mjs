@@ -1,7 +1,7 @@
 import './style.css';
 import * as local from './local.mjs';
 import { connect, errorText, transient } from './firebase.mjs';
-import { businessDate, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../functions/domain.mjs';
+import { businessDate, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
 import {
   actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
@@ -123,7 +123,7 @@ async function sendOpening() {
     message('Turno aberto.');
   } catch (error) {
     openingRetryAt = Date.now() + 30_000;
-    if (!transient(error) && error.code !== 'functions/unauthenticated') {
+    if (!transient(error) && error.code !== 'api/unauthenticated') {
       // A definitive rejection is safe to clear. A lost response keeps the original opening ID.
       await local.clearIntent(intent.shiftId);
       await context();
@@ -363,7 +363,7 @@ const clicks = {
     `<label>Nome<input name="name" maxlength="70" required value="${esc(currentStore(id).name)}"></label>`, 'Salvar',
     data => mutate({ action: 'store', storeId: id, name: data.get('name') })),
   'edit-user': ({ id }) => modalForm(id ? 'Editar acesso' : 'Conceder acesso', userFields(admin.data.users.find(person => person.uid === id), admin.data.stores), 'Salvar acesso',
-    data => mutate({ action: 'user', name: data.get('name'), email: data.get('email'), role: data.get('role'), active: data.has('active'), stores: data.getAll('store') })),
+    data => mutate({ action: 'user', uid: data.get('uid'), name: data.get('name'), email: data.get('email'), role: data.get('role'), active: data.has('active'), stores: data.getAll('store') })),
   'edit-terminal': ({ id, store }) => {
     const item = currentStore(store).terminals.find(terminal => terminal.id === id);
     modalForm(id ? 'Editar caixa' : 'Adicionar caixa', `<label>Nome<input name="name" maxlength="70" required value="${esc(item?.name)}"></label>

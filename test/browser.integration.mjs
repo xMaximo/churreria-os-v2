@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, webkit, devices } from 'playwright';
 
-async function exercise(browserType, device, store, offline) {
+async function exercise(browserType, device, store, terminal, offline) {
   const browser = await browserType.launch(browserType === chromium && process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] } : {});
   let page;
@@ -11,11 +11,14 @@ async function exercise(browserType, device, store, offline) {
     page = await context.newPage();
     page.on('pageerror', error => console.log(`Browser error: ${error.message}`));
     page.setDefaultTimeout(28000);
-    await page.goto('http://127.0.0.1:5000/');
+    await page.goto('http://127.0.0.1:8787/');
     await page.getByLabel('E-mail', { exact: true }).fill('admin@churreria.test');
     await page.getByLabel('Senha', { exact: true }).fill('Demo-Churros-2026!');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await page.getByLabel('Unidade', { exact: true }).selectOption(store);
+    const storeSelect = page.getByLabel('Unidade', { exact: true });
+    await storeSelect.selectOption(store);
+    assert.deepEqual(await storeSelect.locator('option').allTextContents(), ['Cachoeira', 'Ingleses']);
+    await page.locator('select[name=terminalId]').selectOption(terminal);
     await page.getByRole('button', { name: 'Abrir turno', exact: true }).click();
     await page.getByRole('heading', { name: 'Nova venda' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -49,7 +52,7 @@ async function exercise(browserType, device, store, offline) {
     let lostReply = false;
     if (offline && browserType === chromium) {
       await page.route('**/postOperation', async route => {
-        const event = route.request().postDataJSON()?.data?.event;
+        const event = route.request().postDataJSON()?.event;
         if (!lostReply && event?.kind === 'sale') {
           assert.equal((await route.fetch()).status(), 200);
           lostReply = true;
@@ -67,10 +70,10 @@ async function exercise(browserType, device, store, offline) {
     if (offline && browserType === chromium) assert.equal(lostReply, true);
     await page.getByRole('button', { name: 'Administração' }).click();
     await page.getByRole('heading', { name: 'Desempenho por unidade' }).waitFor();
-    assert.equal(await page.locator('.report-table tbody tr').count(), 7);
-    const number = store.at(-1);
-    await page.getByRole('button', { name: `Unidade 0${number}` }).click();
-    await page.getByRole('button', { name: 'Ver operações' }).click();
+    assert.equal(await page.locator('.report-table tbody tr').count(), 2);
+    const storeName = store === 'cachoeira' ? 'Cachoeira' : 'Ingleses';
+    await page.getByRole('button', { name: storeName }).click();
+    await page.locator('#admin-detail li').filter({ hasText: { 'caixa-android': 'Caixa Android', 'caixa-tablet': 'Caixa Tablet', 'caixa-iphone': 'Caixa iPhone' }[terminal] }).getByRole('button', { name: 'Ver operações' }).click();
     await page.getByRole('button', { name: 'Fechamento', exact: true }).waitFor();
     assert.equal(await page.locator('table').getByRole('button', { name: 'Venda', exact: true }).count(), 1);
   } catch (error) {
@@ -80,8 +83,8 @@ async function exercise(browserType, device, store, offline) {
 }
 
 test('Chrome Android emulado mantém venda e fechamento após recargas offline', { timeout: 115000 }, () =>
-  exercise(chromium, devices['Pixel 7'], 'unidade-02', true));
+  exercise(chromium, devices['Pixel 7'], 'ingleses', 'caixa-android', true));
 test('Chrome em viewport de tablet Android', { timeout: 115000 }, () =>
-  exercise(chromium, { ...devices['Pixel 7'], viewport: { width: 800, height: 1100 } }, 'unidade-03', false));
+  exercise(chromium, { ...devices['Pixel 7'], viewport: { width: 800, height: 1100 } }, 'cachoeira', 'caixa-tablet', false));
 test('WebKit em viewport de iPhone', { timeout: 115000, skip: process.env.TEST_WEBKIT !== '1' }, () =>
-  exercise(webkit, devices['iPhone 13'], 'unidade-04', true));
+  exercise(webkit, devices['iPhone 13'], 'ingleses', 'caixa-iphone', true));
