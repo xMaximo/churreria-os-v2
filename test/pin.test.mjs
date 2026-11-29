@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { context, openShift } from '../worker/ledger.mjs';
+import { checkSale, context, openShift, record } from '../worker/ledger.mjs';
+import { starterCatalog } from '../shared/domain.mjs';
 import { manage } from '../worker/admin.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from '../worker/pin.mjs';
 
@@ -30,7 +31,7 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
       }
     }
   };
-  for (const file of ['0001_register.sql', '0002_pin_attempts.sql']) {
+  for (const file of ['0001_register.sql', '0002_pin_attempts.sql', '0004_store_raw_stock.sql']) {
     const sql = await readFile(new URL('../migrations/' + file, import.meta.url), 'utf8');
     database.exec(sql);
   }
@@ -60,6 +61,25 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   await assert.rejects(manage(DB, uid, { action: 'overview', date: '2026-11-29' }), { code: 'permission-denied' });
   const admin = await manage(DB, 'admin', { action: 'overview', date: '2026-11-29' });
   assert.equal(admin.users.find(user => user.uid === uid).pinDigest, undefined);
+  const ids = { storeId: 'ingleses', installationId, terminalId: 'caixa-01', shiftId: crypto.randomUUID(), openingCash: 0 };
+  const receipt = { action: 'receive-stock', storeId: ids.storeId, receiptId: crypto.randomUUID(), quantity: 10 };
+  await assert.rejects(manage(DB, uid, receipt), { code: 'permission-denied' });
+  await manage(DB, 'admin', { action: 'catalog', storeId: ids.storeId, revision: 0, catalog: starterCatalog });
+  const opened = await openShift(DB, uid, ids);
+  assert.equal(opened.stock, undefined);
+  const lines = [{ productId: 'promo-2', quantity: 1, flavors: ['nutella', 'baunilha'] }, { productId: 'chocolate', quantity: 1 }];
+  await assert.rejects(checkSale(DB, uid, { ...ids, lines }), /Faltan churros/);
+  await manage(DB, 'admin', receipt);
+  await manage(DB, 'admin', receipt);
+  await checkSale(DB, uid, { ...ids, lines });
+  const sale = { ...ids, event: { id: crypto.randomUUID(), kind: 'sale', seq: 1, capturedAt: Date.now(), lines, payments: { pix: 2350 } } };
+  await record(DB, uid, sale);
+  await record(DB, uid, sale);
+  const balances = (await manage(DB, 'admin', { action: 'overview', date: '2026-11-29' })).stores;
+  assert.deepEqual(balances.map(store => [store.id, store.rawStock]), [['cachoeira', 0], ['ingleses', 7]]);
+  const second = { id: crypto.randomUUID(), seq: 2, capturedAt: Date.now() };
+  await assert.rejects(record(DB, uid, { ...ids, event: { ...second, kind: 'stock', count: 90, reason: 'Prueba' } }), { code: 'permission-denied' });
+  await record(DB, uid, { ...ids, event: { ...second, kind: 'close', countedCash: 0 } });
   await saveEmployee(env, 'admin', 'Bearer admin-token', { ...employee, active: false, pin: '' });
   await assert.rejects(verifyPinSession(env, session.token.slice(4)), { code: 'unauthenticated' });
   for (let attempt = 0; attempt < 11; attempt++) {

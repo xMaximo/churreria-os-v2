@@ -144,14 +144,16 @@ export function queue(uid, payload) {
     delete raw.expectedSeq;
     const normalized = normalizeEvent(raw, shift.catalog);
     const original = kind === 'void' ? await value(events.index('byId').get([shift.id, normalized.saleId])) : null;
-    const { stock, totals, closing } = postEvent(shift, normalized, original?.display);
-    const display = { ...normalized, closing, stockBefore: shift.stock, stockAfter: stock };
+    const { totals, closing } = postEvent({ ...shift, stock: null }, normalized, original?.display);
+    const display = { ...normalized, closing };
     await value(events.add({ shiftId: shift.id, seq: raw.seq, id: raw.id, raw, display, recordedAt: null }));
     if (original) {
       original.display.voidedBy = raw.id;
       await value(events.put(original));
     }
-    Object.assign(shift, { stock, totals, nextSeq: shift.nextSeq + 1 });
+    delete shift.stock;
+    delete shift.openingStock;
+    Object.assign(shift, { totals, nextSeq: shift.nextSeq + 1 });
     if (closing) Object.assign(shift, { pendingClose: true, closing });
     if (kind === 'sale') {
       current.draft = null;

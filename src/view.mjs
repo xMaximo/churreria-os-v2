@@ -7,7 +7,7 @@ export const decimal = cents => (cents / 100).toFixed(2).replace('.', ',');
 export const dayLabel = day => day?.split('-').reverse().join('/') ?? '';
 export const hour = time => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(time);
 export const paymentName = { pix: 'Pix', debit: 'Débito', credit: 'Crédito', cash: 'Efectivo', split: 'Mixto' };
-export const actionName = { sale: 'Venta', void: 'Anulación', stock: 'Recuento de stock', 'cash-in': 'Ingreso de efectivo', 'cash-out': 'Retiro de efectivo', close: 'Cierre', employee: 'Perfil de empleado', user: 'Acceso de usuario', store: 'Local', catalog: 'Catálogo', terminal: 'Caja' };
+export const actionName = { sale: 'Venta', void: 'Anulación', stock: 'Recuento de stock', 'cash-in': 'Ingreso de efectivo', 'cash-out': 'Retiro de efectivo', close: 'Cierre', 'receive-stock': 'Entrada de churros crudos', employee: 'Perfil de empleado', user: 'Acceso de usuario', store: 'Local', catalog: 'Catálogo', terminal: 'Caja' };
 export const categories = { all: 'Todos', churros: 'Churros', promos: 'Promociones', other: 'Otros' };
 export const symbol = { sale: '▦', cash: '▣', history: '◷', admin: '◫' };
 export const option = (value, name, checked = false) => `<option value="${esc(value)}"${checked ? ' selected' : ''}>${esc(name)}</option>`;
@@ -92,8 +92,7 @@ export function salePage({ shift, draft, priced, payment, split, tendered, categ
   const blocked = shift.pendingClose || !!shift.error;
   let change = 0;
   try { change = Math.max(0, parseMoney(tendered, true) - (priced?.amount ?? 0)); } catch { /* incomplete amount */ }
-  return header('Nueva venta', `Turno de ${shift.operator} · ${dayLabel(shift.date)}`,
-    `<span class="stock-chip"><small>Churros disponibles</small><strong>${shift.stock}</strong></span>`) +
+  return header('Nueva venta', `Turno de ${shift.operator} · ${dayLabel(shift.date)}`) +
     `${blocked ? `<div class="notice ${shift.error ? 'failure' : ''}">${esc(shift.error ?? 'Cierre registrado en este dispositivo. Esperá la sincronización.')}
       <button class="quiet" data-action="retry-sync">Sincronizar ahora</button>
       <button class="quiet" data-action="backup">Exportar cola de envío</button></div>` : ''}
@@ -101,7 +100,7 @@ export function salePage({ shift, draft, priced, payment, split, tendered, categ
     <div class="pos-grid"><section class="card catalog" aria-label="Catálogo">
       <div class="card-heading"><h2>Productos</h2><input type="search" id="product-search" aria-label="Buscar producto" placeholder="Buscar producto" value="${esc(query)}"></div>
       <div class="chips" aria-label="Categorías">${Object.entries(categories).map(([id, text]) => `<button type="button" class="chip${category === id ? ' selected' : ''}" data-action="category" data-id="${id}" aria-pressed="${category === id}">${text}</button>`).join('')}</div>
-      <div class="products">${products.map(product => `<button type="button" class="product" data-action="add-product" data-id="${esc(product.id)}"${blocked || product.units > shift.stock ? ' disabled' : ''}>
+      <div class="products">${products.map(product => `<button type="button" class="product" data-action="add-product" data-id="${esc(product.id)}"${blocked ? ' disabled' : ''}>
         <span class="product-mark ${product.category}" aria-hidden="true">${product.category === 'promos' ? '✦' : product.category === 'other' ? '◇' : '≋'}</span>
         <span class="product-info"><strong>${esc(product.name)}</strong><small>${product.options ? `${product.options} sabores` : categories[product.category]}</small></span>
         <b>${brl(product.price)}</b><span class="add" aria-hidden="true">+</span></button>`).join('') || panelEmpty('No se encontraron productos', 'Probá otra búsqueda o categoría.')}</div>
@@ -129,15 +128,14 @@ export function cashPage(shift) {
   return header('Control de caja', `Turno de ${shift.operator} · ${dayLabel(shift.date)}`) +
     `<div class="stats">${[
       ['Saldo esperado en efectivo', brl(expectedCash(shift))],
-      ['Ventas netas', brl(shift.totals.gross - shift.totals.voided)],
-      ['Churros disponibles', shift.stock]
+      ['Ventas netas', brl(shift.totals.gross - shift.totals.voided)]
     ].map(([title, value]) => `<div class="card stat"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
     <section class="card section"><h2>Movimientos</h2><dl class="ledger">
     ${[['Apertura', shift.openingCash], ...METHODS.map(method => [paymentName[method], shift.totals[method]]),
       ['Ingresos de efectivo', shift.totals.cashIn], ['Retiros de efectivo', shift.totals.cashOut], ['Anulaciones', shift.totals.voided]]
       .map(([title, value]) => `<div><dt>${title}</dt><dd>${brl(value)}</dd></div>`).join('')}</dl>
       <div class="button-row"><button class="secondary" data-action="cash-in"${disabled}>Registrar ingreso de efectivo</button><button class="secondary" data-action="cash-out"${disabled}>Registrar retiro de efectivo</button>
-      <button class="secondary" data-action="stock"${disabled}>Contar stock</button></div>
+      </div>
     </section>
     <section class="card section"><h2>Cierre</h2>
       <p>Contá el efectivo. El cierre se confirma cuando se envían todas las operaciones.</p>
@@ -175,7 +173,6 @@ export function receipt(event, shift, synced) {
       <div class="total"><span>Total</span><strong>${brl(event.amount)}</strong></div>` : ''}
     ${event.payments ? `<p>${METHODS.filter(method => event.payments[method]).map(method => `${paymentName[method]} ${brl(event.payments[method])}`).join(' · ')}</p>` : ''}
     ${!event.items && event.amount !== undefined ? `<p>${brl(event.amount)}</p>` : ''}
-    ${event.kind === 'stock' ? `<p>${event.stockBefore} → ${event.stockAfter} churros</p>` : ''}
     ${event.kind === 'void' ? `<p>${event.restock ? 'Stock devuelto' : 'Sin devolución al stock'}</p>` : ''}
     ${event.closing ? closingDetails(event.closing) : event.reason ? `<p>${esc(event.reason)}</p>` : ''}
     <div class="button-row"><button type="button" class="secondary" data-action="print">Imprimir</button></div>`;

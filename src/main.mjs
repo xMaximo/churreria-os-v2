@@ -214,7 +214,7 @@ async function addProduct(id, flavors, expectedRevision = register.revision) {
   const existing = lines.find(line => line.productId === id && JSON.stringify(line.flavors) === JSON.stringify(flavors));
   if (existing) existing.quantity++;
   else lines.push({ productId: id, quantity: 1, flavors });
-  requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Stock insuficiente para este pedido.');
+  priceLines(lines, shift().catalog);
   await local.updateDraft(user.uid, expectedRevision, lines);
   await refresh();
 }
@@ -283,7 +283,7 @@ const clicks = {
     if (!lines[index]) return;
     lines[index].quantity += Number(delta);
     if (!lines[index].quantity) lines.splice(index, 1);
-    if (lines.length) requireValue(priceLines(lines, shift().catalog).stockUsed <= shift().stock, 'Stock insuficiente para este pedido.');
+    if (lines.length) priceLines(lines, shift().catalog);
     await local.updateDraft(user.uid, register.revision, lines);
     await refresh();
   },
@@ -317,17 +317,16 @@ const clicks = {
     const row = localRows.find(item => item.id === id);
     if (!row) return;
     modalForm('Anular venta', `<p>${brl(row.display.amount)} · Verificá el reembolso antes de confirmar.</p>${reasonField()}
-      <label class="check"><input type="checkbox" name="restock">Devolver los churros al stock</label>`, 'Registrar anulación', async data => {
+      ${session?.user.role === 'admin' ? '<label class="check"><input type="checkbox" name="restock">Devolver churros crudos al stock</label>' : ''}`, 'Registrar anulación', async data => {
       await saveOperation({ kind: 'void', saleId: id, reason: data.get('reason'), restock: data.has('restock') });
       closeModal();
     });
   },
-  'stock': () => {
-    const { stock, nextSeq } = shift();
-    modalForm('Contar stock', numberInput('count', 'Churros disponibles', stock) + reasonField(), 'Guardar recuento', async data => {
-      await saveOperation({ kind: 'stock', count: Number(data.get('count')), reason: data.get('reason'), expectedSeq: nextSeq });
-      closeModal();
-    });
+  'receive-stock': ({ store }) => {
+    const receiptId = crypto.randomUUID();
+    modalForm('Agregar churros crudos · ' + currentStore(store).name,
+      '<label>Cantidad recibida<input name="quantity" type="number" inputmode="numeric" min="1" max="100000" step="1" required></label>',
+      'Registrar entrada', data => mutate({ action: 'receive-stock', receiptId, storeId: store, quantity: Number(data.get('quantity')) }));
   },
   'close': () => {
     const active = shift();
@@ -446,7 +445,17 @@ const forms = {
     const payments = payment === 'split' ? Object.fromEntries(METHODS.map(method => [method, parseMoney(split[method], true)]))
       : { [payment]: active.amount };
     if (payment === 'cash' && tendered.trim()) requireValue(parseMoney(tendered) >= active.amount, 'El efectivo recibido es menor que el total.');
-    await saveOperation({ kind: 'sale', draftId: draft().id, revision: register.revision, payments });
+    const draftId = draft().id;
+    const revision = register.revision;
+    if (navigator.onLine) {
+      const current = shift();
+      try {
+        await api.checkSale({ storeId: current.storeId, shiftId: current.id, installationId: current.installationId, lines: draft().lines });
+      } catch (error) {
+        if (!transient(error)) throw error;
+      }
+    }
+    await saveOperation({ kind: 'sale', draftId, revision, payments });
   },
   modal: data => modal?.(data)
 };

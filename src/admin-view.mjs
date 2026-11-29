@@ -28,7 +28,10 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
     return title + `<div class="store-grid"><section class="card section"><h2>Locales</h2><ul class="list">${data.stores.map(entry => `<li>
       <button class="text-link" data-action="select-admin-store" data-id="${esc(entry.id)}"${entry.id === store.id ? ' aria-current="true"' : ''}>${esc(entry.name)}</button></li>`).join('')}</ul></section>
       <div><section class="card section"><div class="card-heading"><h2>${esc(store.name)}</h2><button class="secondary" data-action="rename-store" data-id="${esc(store.id)}">Editar nombre</button></div>
-      <h3>Cajas</h3><ul class="list">${store.terminals.map(t => `<li><div><strong>${esc(t.name)}</strong><small>${t.activeShiftId ? 'Turno abierto' : !t.active ? 'Inactivo' : t.installationId ? 'Vinculado' : 'Disponible'} · ${t.stock} en stock al último cierre</small></div>
+      <h3>Stock de churros crudos</h3><p><strong>${store.rawStock}</strong> unidades según las ventas sincronizadas</p>
+      <div class="button-row"><button class="primary" data-action="receive-stock" data-store="${esc(store.id)}">Agregar churros crudos</button>
+      <button class="secondary" data-action="refresh-admin">Actualizar</button></div>
+      <h3>Cajas</h3><ul class="list">${store.terminals.map(t => `<li><div><strong>${esc(t.name)}</strong><small>${t.activeShiftId ? 'Turno abierto' : !t.active ? 'Inactivo' : t.installationId ? 'Vinculado' : 'Disponible'}</small></div>
       <button class="secondary" data-action="edit-terminal" data-id="${esc(t.id)}" data-store="${esc(store.id)}">Editar</button></li>`).join('')}</ul>
       <button class="secondary" data-action="edit-terminal" data-store="${esc(store.id)}">Agregar caja</button></section>
       <section class="card section"><div class="card-heading"><div><h2>Catálogo</h2><p>Los nuevos precios se aplican desde el próximo turno.</p></div><button class="primary" data-action="edit-product" data-store="${esc(store.id)}">Agregar producto</button></div>

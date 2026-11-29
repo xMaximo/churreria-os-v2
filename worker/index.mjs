@@ -1,10 +1,11 @@
 import { businessDate, DomainError, requireValue } from '../shared/domain.mjs';
 import { authSettings, authenticate } from './auth.mjs';
 import { manage, publishReports } from './admin.mjs';
-import { context, openShift, record } from './ledger.mjs';
+import { checkSale, context, openShift, record } from './ledger.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from './pin.mjs';
 
 const routes = new Map([
+  ['/api/checkSale', checkSale],
   ['/api/sessionContext', context], ['/api/startShift', openShift], ['/api/postOperation', record], ['/api/adminConsole', manage]
 ]);
 const statuses = { 'invalid-argument': 400, 'failed-precondition': 400, 'unauthenticated': 401,

@@ -37,6 +37,6 @@ test('fila durável, exclusão mútua, anulación e cierre ordenado', async () =
   const closed = await local.state();
   assert.equal(closed.shift, null);
   assert.equal(closed.lastClose.status, 'closed');
-  assert.equal(closed.lastClose.stock, 10);
+  assert.equal(closed.lastClose.stock, undefined);
   assert.equal((await local.history(closed.lastClose.id)).length, 3);
 });

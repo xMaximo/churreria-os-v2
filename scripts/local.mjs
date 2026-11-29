@@ -42,7 +42,7 @@ try {
   const terminal = name => ({ name, stock: 120, active: true, activeShiftId: null, installationId: null, operatorUid: null });
   const seedPath = join(scratch, 'fixtures.sql');
   await writeFile(seedPath, `
-    UPDATE records SET value = json_set(value, '$.catalog', json(${sql(starterCatalog)})) WHERE kind = 'store';
+    UPDATE records SET value = json_set(value, '$.catalog', json(${sql(starterCatalog)}), '$.rawStock', 120) WHERE kind = 'store';
     UPDATE records SET value = json_set(value, '$.stock', 120) WHERE kind = 'terminal';
     INSERT INTO records (kind, group_id, id, value) VALUES
        ('user', '', '${admin}', ${sql(adminData)}),

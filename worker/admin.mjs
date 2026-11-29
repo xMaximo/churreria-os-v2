@@ -22,7 +22,7 @@ export async function manage(db, uid, data) {
       const [day, terminals] = await Promise.all([get(db, dateKey(id, date)), list(db, 'terminal', id)]);
       return {
         id, name: value.name, active: value.active, catalog: value.catalog, catalogRevision: value.catalogRevision ?? 0,
-        day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
+        rawStock: value.rawStock ?? 0, day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
       };
     }));
     return { stores, users: users.map(({ id, value: { pinDigest, syncRevision, syncUntil, ...user } }) =>
@@ -74,6 +74,24 @@ export async function manage(db, uid, data) {
   }
   const shop = shopKey(data.storeId);
   const storeId = shop[2];
+  if (data.action === 'receive-stock') {
+    const quantity = whole(data.quantity, 1, 100_000);
+    const receipt = ['stock-receipt', storeId, identifier(data.receiptId)];
+    return atomic(db, async tx => {
+      await admin(tx.get, uid);
+      const [store, previous] = await tx.getAll(shop, receipt);
+      requireValue(store?.active, 'Local no disponible.');
+      if (previous) {
+        requireValue(previous.uid === uid && previous.quantity === quantity, 'Esta entrada ya fue registrada con otros datos.');
+        return { ok: true };
+      }
+      const balance = whole((store.rawStock ?? 0) + quantity, 0, Number.MAX_SAFE_INTEGER);
+      tx.set(shop, { ...store, rawStock: balance });
+      tx.set(receipt, { uid, quantity, balance, at: Date.now() });
+      audit(tx, uid, 'receive-stock', { storeId, quantity, balance });
+      return { ok: true };
+    });
+  }
   if (data.action === 'store') {
     const name = label(data.name, 70);
     return atomic(db, async tx => {

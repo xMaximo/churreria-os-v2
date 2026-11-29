@@ -1,5 +1,5 @@
 import {
-  addTotals, blankTotals, businessDate, identifier, normalizeEvent, postEvent, requireValue, whole
+  addTotals, blankTotals, businessDate, identifier, normalizeEvent, postEvent, priceLines, requireValue, whole
 } from '../shared/domain.mjs';
 import { atomic, get, list } from './storage.mjs';
 
@@ -10,6 +10,10 @@ export const shiftKey = (store, id) => ['shift', store, identifier(id)];
 export const terminalKey = (store, id) => ['terminal', store, identifier(id)];
 function deviceKey(id) { return ['installation', '', identifier(id)]; }
 function eventKey(store, shift, id) { return ['event', `${store}/${shift}`, identifier(id)]; }
+function registerView(shift) {
+  const { stock, openingStock, ...visible } = shift;
+  return visible;
+}
 
 export async function profile(read, uid, storeId) {
   const user = await read(profileKey(uid));
@@ -35,14 +39,14 @@ export async function context(db, uid, { installationId }) {
     id, name: value.name,
     terminals: (await list(db, 'terminal', id))
       .filter(({ value }) => value.active && (!value.installationId || value.installationId === installationId))
-      .map(({ id, value }) => ({ id, name: value.name, stock: value.stock }))
+      .map(({ id, value }) => ({ id, name: value.name }))
   })));
   let active = null;
   let occupied = false;
   if (installation?.active) {
     const { storeId, shiftId } = installation.active;
     const shift = await get(db, shiftKey(storeId, shiftId));
-    if (shift?.uid === uid && allowed.some(store => store.id === storeId)) active = shift;
+    if (shift?.uid === uid && allowed.some(store => store.id === storeId)) active = registerView(shift);
     else occupied = true;
   }
   return { user: { name: user.name, role: user.role }, stores, active, occupied };
@@ -68,7 +72,7 @@ export async function openShift(db, uid, input) {
       requireValue(existing.uid === uid && existing.installationId === installationId &&
         existing.terminalId === terminalId && existing.openingCash === openingCash,
       'La apertura ya existe con otros datos.', 'already-exists');
-      return existing;
+      return registerView(existing);
     }
     requireValue(!user.pinDigest || terminalId === 'caixa-01', 'Sin acceso a esta caja.', 'permission-denied');
     requireValue(shop?.active && terminal?.active, 'Local o caja no disponible.', 'failed-precondition');
@@ -79,7 +83,7 @@ export async function openShift(db, uid, input) {
     const shift = {
       id: shiftId, storeId, storeName: shop.name, terminalId, terminalName: terminal.name,
       date, uid, operator: user.name, installationId, status: 'open', openedAt: now,
-      openingCash, catalog: shop.catalog, stock: terminal.stock, openingStock: terminal.stock,
+      openingCash, catalog: shop.catalog, stock: shop.rawStock ?? 0, openingStock: shop.rawStock ?? 0,
       totals: blankTotals(), nextSeq: 1, closing: null
     };
     const day = daily ?? emptyDay(date);
@@ -88,8 +92,19 @@ export async function openShift(db, uid, input) {
     tx.set(terminalRow, { ...terminal, activeShiftId: shiftId, installationId, operatorUid: uid });
     tx.set(deviceRow, { active: { storeId, shiftId } });
     tx.set(dayRow, changedDay(day, { opened: day.opened + 1, openingCash: day.openingCash + openingCash }, now));
-    return shift;
+    return registerView(shift);
   });
+}
+
+export async function checkSale(db, uid, input) {
+  const storeId = identifier(input.storeId);
+  await profile(key => get(db, key), uid, storeId);
+  const [shift, store] = await Promise.all([get(db, shiftKey(storeId, input.shiftId)), get(db, shopKey(storeId))]);
+  requireValue(shift?.uid === uid && shift.status === 'open' && shift.installationId === input.installationId,
+    'Turno no disponible en este dispositivo.', 'permission-denied');
+  requireValue(priceLines(input.lines, shift.catalog).stockUsed <= (store.rawStock ?? 0),
+    'Faltan churros crudos para este pedido. Consultá a administración.');
+  return { ok: true };
 }
 
 async function fingerprint(event) {
@@ -113,6 +128,8 @@ export async function record(db, uid, input) {
       return { id: event.id, seq: event.seq, recordedAt: existing.recordedAt };
     }
     requireValue(shift.status === 'open', 'El servidor ya cerró este turno.', 'failed-precondition');
+    requireValue(user.role === 'admin' || (event.kind !== 'stock' && !event.restock),
+      'Solo administración puede modificar el inventario.', 'permission-denied');
     requireValue(shift.nextSeq === event.seq, 'Es necesario conciliar la secuencia del dispositivo.', 'failed-precondition');
     const dayRow = dateKey(storeId, shift.date);
     const terminalRow = terminalKey(storeId, shift.terminalId);
@@ -122,8 +139,12 @@ export async function record(db, uid, input) {
       'Es necesario conciliar la vinculación del turno.', 'failed-precondition');
     const day = daily ?? emptyDay(shift.date);
     const now = Date.now();
-    const { stock, totals, delta, closing } = postEvent(shift, event, sale);
-    const audit = { ...event, fingerprint: signature, recordedAt: now, uid, stockBefore: shift.stock, stockAfter: stock };
+    const shop = shopKey(storeId);
+    const store = await tx.get(shop);
+    const before = store.rawStock ?? 0;
+    const { stock, totals, delta, closing } = postEvent({ ...shift, stock: before }, event, sale);
+    if (stock !== before) tx.set(shop, { ...store, rawStock: stock });
+    const audit = { ...event, fingerprint: signature, recordedAt: now, uid, stockBefore: before, stockAfter: stock };
     if (closing) audit.closing = closing;
     tx.set(operation, audit);
     if (saleRow) tx.set(saleRow, { ...sale, voidedBy: event.id });

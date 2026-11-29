@@ -81,7 +81,7 @@ export function priceLines(lines, catalog) {
       return { id: selected.id, name: selected.name };
     });
     amount += product.price * quantity;
-    stockUsed += product.units * quantity;
+    stockUsed += (product.category === 'churros' ? Math.max(1, product.units) : product.units) * quantity;
     return { productId: product.id, name: product.name, quantity, unitPrice: product.price, flavors: options };
   });
   whole(amount, 1);
@@ -115,18 +115,20 @@ export function normalizeEvent(input, catalog) {
   }
 }
 export function postEvent(shift, event, sale) {
-  let stock = shift.stock;
+  let stock = shift.stock ?? null;
   let delta = {};
   let closing = null;
   switch (event.kind) {
     case 'sale':
-      requireValue(stock >= event.stockUsed, 'Stock insuficiente.');
-      stock -= event.stockUsed;
+      if (stock !== null) {
+        requireValue(stock >= event.stockUsed, 'Faltan churros crudos. Pedí a administración que registre la entrada y volvé a sincronizar.');
+        stock -= event.stockUsed;
+      }
       delta = { gross: event.amount, sold: 1, stockUsed: event.stockUsed, ...event.payments };
       break;
     case 'void':
       requireValue(sale?.kind === 'sale' && !sale.voidedBy, 'Venta no disponible para anular.');
-      if (event.restock) stock += sale.stockUsed;
+      if (event.restock && stock !== null) stock += sale.stockUsed;
       delta = { voided: sale.amount, refunds: 1, stockUsed: event.restock ? -sale.stockUsed : 0 };
       for (const method of METHODS) delta[method] = -sale.payments[method];
       break;
