@@ -3,7 +3,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 
 const files = (await readdir('dist', { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile() && !['sw.js', '_headers'].includes(entry.name))
-  .map(entry => `${entry.parentPath}/${entry.name}`).sort();
+  .map(entry => `${entry.parentPath}/${entry.name}`.replaceAll('\\', '/')).sort();
 const digest = createHash('sha256').update(await readFile(new URL(import.meta.url)));
 for (const file of files) digest.update(file).update(await readFile(file));
 const version = digest.digest('hex').slice(0, 16);
