@@ -31,14 +31,14 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
     return title + `<div class="store-grid"><section class="card section"><h2>Locales</h2><ul class="list">${data.stores.map(entry => `<li>
       <button class="text-link" data-action="select-admin-store" data-id="${esc(entry.id)}"${entry.id === store.id ? ' aria-current="true"' : ''}>${esc(entry.name)}</button></li>`).join('')}</ul></section>
       <div><section class="card section"><div class="card-heading"><h2>${esc(store.name)}</h2><button class="secondary" data-action="rename-store" data-id="${esc(store.id)}">Editar nombre</button></div>
-      <h3>Stock de churros crudos</h3><p><strong>${store.rawStock}</strong> unidades según las ventas sincronizadas</p>
-      <div class="button-row"><button class="primary" data-action="receive-stock" data-store="${esc(store.id)}">Agregar churros crudos</button>
+      <h3>Stock de ${store.id === 'choripan-playa' ? 'choripanes' : 'churros crudos'}</h3><p><strong>${store.rawStock}</strong> unidades según las ventas sincronizadas</p>
+      <div class="button-row"><button class="primary" data-action="receive-stock" data-store="${esc(store.id)}">Agregar ${store.id === 'choripan-playa' ? 'choripanes' : 'churros crudos'}</button>
       <button class="secondary" data-action="refresh-admin">Actualizar</button></div>
       <h3>Cajas</h3><ul class="list">${store.terminals.map(t => `<li><div><strong>${esc(t.name)}</strong><small>${t.activeShiftId ? 'Turno abierto' : !t.active ? 'Inactivo' : t.installationId ? 'Vinculado' : 'Disponible'}</small></div>
       <button class="secondary" data-action="edit-terminal" data-id="${esc(t.id)}" data-store="${esc(store.id)}">Editar</button></li>`).join('')}</ul>
       <button class="secondary" data-action="edit-terminal" data-store="${esc(store.id)}">Agregar caja</button></section>
       <section class="card section"><div class="card-heading"><div><h2>Catálogo</h2><p>Los nuevos precios se aplican desde el próximo turno.</p></div><button class="primary" data-action="edit-product" data-store="${esc(store.id)}">Agregar producto</button></div>
-      ${!store.catalog.length ? `<p class="notice">Cargá los precios de este local.</p><button class="secondary" data-action="starter-catalog" data-store="${esc(store.id)}">Revisar catálogo base</button>` : ''}
+      ${!store.catalog.length && store.id !== 'choripan-playa' ? `<p class="notice">Cargá los precios de este local.</p><button class="secondary" data-action="starter-catalog" data-store="${esc(store.id)}">Revisar catálogo base</button>` : ''}
       <ul class="list">${store.catalog.map(product => `<li><div><strong>${esc(product.name)}</strong><small>${brl(product.price)} · ${categories[product.category]}</small></div>
       <button class="secondary" data-action="edit-product" data-id="${esc(product.id)}" data-store="${esc(store.id)}">Editar</button></li>`).join('')}</ul></section></div></div>`;
   }
@@ -51,22 +51,22 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
     `<div class="card stat"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
     <section class="card section"><div class="card-heading"><div><h2>Resultados por local</h2><p>${dayLabel(date)}</p></div>
     <div class="button-row"><button class="secondary" data-action="refresh-admin">Actualizar</button><button class="secondary" data-action="export-report">Exportar CSV</button></div></div>
-    <div class="table-wrap"><table class="report-table"><thead><tr><th scope="col">Local</th><th scope="col">Churros vendidos</th><th scope="col">Ventas netas</th><th scope="col">Turnos</th><th scope="col">Informe</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="report-table"><thead><tr><th scope="col">Local</th><th scope="col">Unidades vendidas del producto principal</th><th scope="col">Ventas netas</th><th scope="col">Turnos</th><th scope="col">Informe</th></tr></thead><tbody>
     ${data.stores.map(({ id, name, day, sales, schedule }) => `<tr><td><button class="text-link" data-action="admin-shifts" data-id="${esc(id)}">${esc(name)}</button>
       ${['mañana', 'tarde'].map(slot => { const s = schedule.find(row => row.slot === slot);
-        return `<small>Turno ${slot} · ${s ? esc(s.operator) + ' · ' + s.status + (s.discrepancy ? ' · Revisar relevo' : '') : 'Sin apertura programada registrada'}</small>`; }).join('')}</td><td>${sales.churros}</td>
+        return `<small>Turno ${slot} · ${s ? esc(s.operator) + ' · ' + s.status + (s.discrepancy ? ' · Revisar relevo' : '') : 'Sin apertura programada registrada'}</small>`; }).join('')}</td><td>${id === 'choripan-playa' ? (sales.choripanes ?? 0) + ' choripanes' : sales.churros + ' churros'}</td>
       <td><strong>${brl(net(day))}</strong><progress value="${Math.max(0, net(day))}" max="${max}" aria-label="Ventas netas de ${esc(name)}"></progress></td>
       <td>${day.closed}/${day.opened} cerrados</td><td><span class="badge ${day.publishedAt && day.opened === day.closed ? 'green' : 'neutral'}">${!day.publishedAt ? 'En cálculo' : day.opened > day.closed ? 'Publicado · turno abierto' : 'Publicado'}</span></td></tr>`).join('')}
     </tbody></table></div>
-    ${data.stores.map(store => `<details><summary>Detalle de ventas de ${esc(store.name)}</summary>${salesDetail(store.sales)}</details>`).join('')}</section>
+    ${data.stores.map(store => `<details><summary>Detalle de ventas de ${esc(store.name)}</summary>${salesDetail(store.sales, store.id)}</details>`).join('')}</section>
     ${detail ? `<section class="card section" id="admin-detail"><h2>Turnos de ${esc(detail.name)}</h2>
       ${!detail.rows ? '<p>Cargando turnos…</p>' : detail.rows.length ? `<ul class="list">${detail.rows.map(shift => `<li><div><strong>Turno ${esc(shift.slot ?? shift.terminalName)} · ${esc(shift.operator)}</strong>
-      <small>${hour(shift.openedAt)} – ${shift.closedAt ? hour(shift.closedAt) : shift.cutoff <= Date.now() ? '03:00 · Arqueo pendiente' : 'Abierto'} · Ventas ${brl(net(shift))} · ${shift.sales.churros} churros</small>
+      <small>${hour(shift.openedAt)} – ${shift.closedAt ? hour(shift.closedAt) : shift.cutoff <= Date.now() ? '03:00 · Arqueo pendiente' : 'Abierto'} · Ventas ${brl(net(shift))} · ${shift.storeId === 'choripan-playa' ? (shift.sales.choripanes ?? 0) + ' choripanes' : shift.sales.churros + ' churros'}</small>
       <small>Recibido ${brl(shift.openingCash)} · Esperado ${brl(expectedCash(shift))}</small>
       ${shift.closing ? closingDetails(shift.closing) : ''}
       ${shift.receivedFrom ? `<small>${esc(shift.receivedFrom.operator)} entregó ${brl(shift.receivedFrom.countedCash)} · Diferencia de relevo ${brl(shift.openingCash - shift.receivedFrom.countedCash)}</small>` : ''}
       ${shift.intervention ? `<small>Cierre por ${esc(shift.intervention.name)} · ${esc(shift.intervention.reason)}</small>` : ''}
-      <details><summary>Ventas y rellenos del turno</summary>${salesDetail(shift.sales)}</details>
+      <details><summary>Ventas y rellenos del turno</summary>${salesDetail(shift.sales, shift.storeId)}</details>
       ${shift.status !== 'closed' ? `<button class="secondary" data-action="handover-close" data-id="${esc(shift.id)}" data-store="${esc(shift.storeId)}">Cerrar por relevo</button>` : ''}</div>
       <button class="secondary" data-action="admin-events" data-id="${esc(shift.id)}" data-store="${esc(shift.storeId)}">Ver operaciones</button></li>`).join('')}</ul>` : panelEmpty('Sin turnos en esta fecha', 'Seleccioná otro local u otra fecha.')}
       ${events ? `<h3>${esc(events.shift?.terminalName)} · Operaciones</h3>
@@ -84,10 +84,10 @@ export function userFields(user, stores) {
     <fieldset><legend>Locales del operador</legend>${stores.map(store => `<label class="check"><input type="checkbox" name="store" value="${esc(store.id)}"${user?.stores.includes(store.id) ? ' checked' : ''}>${esc(store.name)}</label>`).join('')}</fieldset>
     <label class="check"><input type="checkbox" name="active"${user?.active === false ? '' : ' checked'}>Cuenta activa</label>`;
 }
-export function productFields(product) {
+export function productFields(product, storeId) {
   return `<label>Nombre<input name="name" required maxlength="70" value="${esc(product?.name)}"></label>
     ${moneyInput('price', 'Precio', product ? (product.price / 100).toFixed(2).replace('.', ',') : '')}
-    <label>Categoría<select name="category">${Object.entries(categories).filter(([id]) => id !== 'all').map(([id, name]) => option(id, name, product?.category === id)).join('')}</select></label>
+    <label>Categoría<select name="category">${Object.entries(categories).filter(([id]) => id !== 'all' && (storeId === 'choripan-playa' ? !['churros','promos'].includes(id) : id !== 'choripan')).map(([id, name]) => option(id, name, product?.category === id)).join('')}</select></label>
     ${numberInput('units', 'Unidades que se descuentan del stock', product?.units ?? 1, 100)}
     ${numberInput('options', 'Sabores a elegir en la promoción', product?.options ?? 0, 10)}
     ${product ? '<label class="check"><input type="checkbox" name="remove">Quitar del catálogo del próximo turno</label>' : ''}`;

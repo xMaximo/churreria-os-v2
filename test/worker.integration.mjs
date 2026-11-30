@@ -31,7 +31,7 @@ test('D1 isola Cachoeira e Ingleses, deduplica concorrência e publica os fecham
   const visible = await call('sessionContext', ids, cashier);
   assert.deepEqual(visible.result.stores.map(store => store.name), ['Cachoeira']);
   const visibleAdmin = await call('sessionContext', ids, admin);
-  assert.deepEqual(visibleAdmin.result.stores.map(store => store.name), ['Cachoeira', 'Ingleses']);
+  assert.deepEqual(visibleAdmin.result.stores.map(store => store.name), ['Cachoeira', 'Carro de choripán', 'Carrito de playa Milli', 'Carrito de playa Maxi', 'Ponta das Canas', 'Ingleses']);
   const [first, second] = await Promise.all([call('startShift', ids, cashier), call('startShift', ids, cashier)]);
   assert.equal(first.status, 200, JSON.stringify(first));
   assert.equal(second.status, 200, JSON.stringify(second));
@@ -84,7 +84,7 @@ test('D1 isola Cachoeira e Ingleses, deduplica concorrência e publica os fecham
   assert.equal(shift.closing.difference, -1);
 
   const summary = await overview();
-  assert.deepEqual(summary.result.stores.map(store => store.name), ['Cachoeira', 'Ingleses']);
+  assert.deepEqual(summary.result.stores.map(store => store.name), ['Cachoeira', 'Carro de choripán', 'Carrito de playa Milli', 'Carrito de playa Maxi', 'Ponta das Canas', 'Ingleses']);
   const after = summary.result.stores.find(store => store.id === ids.storeId).day;
   assert.ok(after.totals.gross >= 1500);
   assert.ok(after.closed >= before.closed + 1);

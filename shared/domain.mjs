@@ -66,7 +66,7 @@ export function expectedCash(shift) {
 export function validateProduct(input) {
   requireValue(input && typeof input === 'object', 'Producto inválido.');
   const { id, name, price, units, category, options } = input;
-  requireValue(['churros', 'promos', 'other'].includes(category), 'Categoría inválida.');
+  requireValue(['churros', 'promos', 'choripan', 'other'].includes(category), 'Categoría inválida.');
   whole(units, 0, 100);
   whole(options, 0, 10);
   requireValue(options === 0 || (category === 'promos' && options === units), 'Elegí un sabor por cada churro de la promoción.');
@@ -90,7 +90,7 @@ export function priceLines(lines, catalog) {
       return { id: selected.id, name: selected.name };
     });
     amount += product.price * quantity;
-    stockUsed += (product.category === 'churros' ? Math.max(1, product.units) : product.units) * quantity;
+    stockUsed += (['churros', 'choripan'].includes(product.category) ? Math.max(1, product.units) : product.units) * quantity;
     return { productId: product.id, name: product.name, quantity, unitPrice: product.price, flavors: options };
   });
   whole(amount, 1);
@@ -149,7 +149,7 @@ export function postEvent(shift, event, sale) {
     case 'payment-change': delta = paymentDelta(sale, event); break;
     case 'sale':
       if (stock !== null) {
-        requireValue(stock >= event.stockUsed, 'Faltan churros crudos. Pedí a administración que registre la entrada y volvé a sincronizar.');
+        requireValue(stock >= event.stockUsed, (shift.storeId === 'choripan-playa' ? 'Faltan choripanes. ' : 'Faltan churros crudos. ') + 'Pedí a administración que registre la entrada y volvé a sincronizar.');
         stock -= event.stockUsed;
       }
       delta = { gross: event.amount, sold: 1, stockUsed: event.stockUsed, ...event.payments };

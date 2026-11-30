@@ -18,7 +18,7 @@ async function exercise(browserType, device, store, terminal, offline) {
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     const storeSelect = page.getByLabel('Local', { exact: true });
     await storeSelect.selectOption(store);
-    assert.deepEqual(await storeSelect.locator('option').allTextContents(), ['Cachoeira', 'Ingleses']);
+    assert.deepEqual(await storeSelect.locator('option').allTextContents(), ['Cachoeira', 'Carro de choripán', 'Carrito de playa Milli', 'Carrito de playa Maxi', 'Ponta das Canas', 'Ingleses']);
     await page.locator('select[name=terminalId]').selectOption(terminal);
     await page.getByRole('button', { name: 'Abrir turno', exact: true }).click();
     await page.getByRole('heading', { name: 'Nueva venta' }).waitFor();

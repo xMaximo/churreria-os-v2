@@ -83,7 +83,7 @@ export async function manage(db, uid, data) {
     requireValue(/^[^\s@]+@[^\s@]+$/.test(email), 'Correo electrónico inválido.');
     const role = data.role;
     requireValue(['cashier', 'admin'].includes(role), 'Perfil inválido.');
-    requireValue(Array.isArray(data.stores) && data.stores.length <= 2, 'Locales inválidos.');
+    requireValue(Array.isArray(data.stores) && data.stores.length <= 6, 'Locales inválidos.');
     const stores = [...new Set(data.stores.map(identifier))];
     const active = data.active === true;
     requireValue(role === 'admin' || !active || stores.length > 0, 'Seleccioná al menos un local.');

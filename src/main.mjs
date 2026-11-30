@@ -400,14 +400,14 @@ const clicks = {
     const row = localRows.find(item => item.id === id);
     if (!row) return;
     modalForm('Anular venta', `<p>${brl(row.display.amount)} · Verificá el reembolso antes de confirmar.</p>${reasonField()}
-      ${session?.user.role === 'admin' ? '<label class="check"><input type="checkbox" name="restock">Devolver churros crudos al stock</label>' : ''}`, 'Registrar anulación', async data => {
+      ${session?.user.role === 'admin' ? '<label class="check"><input type="checkbox" name="restock">Devolver unidades al stock</label>' : ''}`, 'Registrar anulación', async data => {
       await saveOperation({ kind: 'void', saleId: id, reason: data.get('reason'), restock: data.has('restock') });
       closeModal();
     });
   },
   'receive-stock': ({ store }) => {
     const receiptId = crypto.randomUUID();
-    modalForm('Agregar churros crudos · ' + currentStore(store).name,
+    modalForm((store === 'choripan-playa' ? 'Agregar choripanes · ' : 'Agregar churros crudos · ') + currentStore(store).name,
       '<label>Cantidad recibida<input name="quantity" type="number" inputmode="numeric" min="1" max="100000" step="1" required></label>',
       'Registrar entrada', data => mutate({ action: 'receive-stock', receiptId, storeId: store, quantity: Number(data.get('quantity')) }));
   },
@@ -529,7 +529,7 @@ const clicks = {
     () => mutate({ action: 'catalog', storeId: store, catalog: starterCatalog, revision: currentStore(store).catalogRevision })),
   'edit-product': ({ id, store }) => {
     const { catalog: saved, catalogRevision: revision } = currentStore(store);
-    modalForm(id ? 'Editar producto' : 'Agregar producto', productFields(saved.find(product => product.id === id)), 'Guardar producto', data => {
+    modalForm(id ? 'Editar producto' : 'Agregar producto', productFields(saved.find(product => product.id === id), store), 'Guardar producto', data => {
       let catalog;
       if (data.has('remove')) catalog = saved.filter(product => product.id !== id);
       else {

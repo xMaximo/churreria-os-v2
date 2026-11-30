@@ -130,7 +130,7 @@ export async function checkSale(db, uid, input) {
     'Turno no disponible en este dispositivo.', 'permission-denied');
   requireValue(!shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
   requireValue(priceLines(input.lines, shift.catalog).stockUsed <= (store.rawStock ?? 0),
-    'Faltan churros crudos para este pedido. Consultá a administración.');
+    storeId === 'choripan-playa' ? 'Faltan choripanes para este pedido.' : 'Faltan churros crudos para este pedido. Consultá a administración.');
   return { ok: true };
 }
 
