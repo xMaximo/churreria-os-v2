@@ -1,6 +1,6 @@
 import { METHODS } from '../shared/domain.mjs';
 import { actionName, brl, categories, closingDetails, dayLabel, esc, eventsTable, header,
-  hour, moneyInput, numberInput, option, panelEmpty, paymentName } from './view.mjs';
+  hour, moneyInput, numberInput, option, panelEmpty, paymentName, salesDetail } from './view.mjs';
 
 const tabs = { overview: 'Resumen', stores: 'Locales y catálogos', users: 'Equipo', audit: 'Auditoría' };
 const net = row => row.totals.gross - row.totals.voided;
@@ -48,11 +48,12 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
     `<div class="card stat"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
     <section class="card section"><div class="card-heading"><div><h2>Resultados por local</h2><p>${dayLabel(date)}</p></div>
     <div class="button-row"><button class="secondary" data-action="refresh-admin">Actualizar</button><button class="secondary" data-action="export-report">Exportar CSV</button></div></div>
-    <div class="table-wrap"><table class="report-table"><thead><tr><th scope="col">Local</th><th scope="col">Ventas netas</th><th scope="col">Turnos</th><th scope="col">Informe</th></tr></thead><tbody>
-    ${data.stores.map(({ id, name, day }) => `<tr><td><button class="text-link" data-action="admin-shifts" data-id="${esc(id)}">${esc(name)}</button></td>
+    <div class="table-wrap"><table class="report-table"><thead><tr><th scope="col">Local</th><th scope="col">Churros vendidos</th><th scope="col">Ventas netas</th><th scope="col">Turnos</th><th scope="col">Informe</th></tr></thead><tbody>
+    ${data.stores.map(({ id, name, day, sales }) => `<tr><td><button class="text-link" data-action="admin-shifts" data-id="${esc(id)}">${esc(name)}</button></td><td>${sales.churros}</td>
       <td><strong>${brl(net(day))}</strong><progress value="${Math.max(0, net(day))}" max="${max}" aria-label="Ventas netas de ${esc(name)}"></progress></td>
       <td>${day.closed}/${day.opened} cerrados</td><td><span class="badge ${day.publishedAt && day.opened === day.closed ? 'green' : 'neutral'}">${!day.publishedAt ? 'En cálculo' : day.opened > day.closed ? 'Publicado · turno abierto' : 'Publicado'}</span></td></tr>`).join('')}
-    </tbody></table></div></section>
+    </tbody></table></div>
+    ${data.stores.map(store => `<details><summary>Detalle de ventas de ${esc(store.name)}</summary>${salesDetail(store.sales)}</details>`).join('')}</section>
     ${detail ? `<section class="card section" id="admin-detail"><h2>Turnos de ${esc(detail.name)}</h2>
       ${!detail.rows ? '<p>Cargando turnos…</p>' : detail.rows.length ? `<ul class="list">${detail.rows.map(shift => `<li><div><strong>${esc(shift.terminalName)} · ${esc(shift.operator)}</strong>
       <small>${hour(shift.openedAt)} · ${shift.status === 'closed' ? 'Cerrado' : 'Abierto'} · ${brl(shift.totals.gross - shift.totals.voided)}</small></div>

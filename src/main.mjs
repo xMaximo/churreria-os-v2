@@ -1,5 +1,6 @@
 import './style.css';
 import * as local from './local.mjs';
+import { summarizeSales } from '../shared/sales-summary.mjs';
 import { connect, errorText, transient } from './firebase.mjs';
 import { businessDate, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
@@ -9,6 +10,7 @@ import {
 } from './view.mjs';
 
 const app = document.querySelector('#app');
+let cashSummary = summarizeSales([]);
 let emailLogin = false;
 const dialog = document.createElement('dialog');
 const toast = document.createElement('div');
@@ -56,7 +58,7 @@ function draw() {
   else if (!active) content = openingPage(session?.stores ?? [], storeId,
     register?.lastClose?.uid === user.uid ? register.lastClose : null, register?.intent?.uid === user.uid ? register.intent : null,
     !!register?.shift || (!!register?.intent && register.intent.uid !== user.uid) || session?.occupied, loadingError, user.uid.startsWith('employee-'));
-  else if (view === 'cash') content = cashPage(active);
+  else if (view === 'cash') content = cashPage(active, cashSummary);
   else if (view === 'history') content = historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit);
   else content = salePage({ shift: active, draft: draft(), priced: priced(), payment, split, tendered, category, query, lastSale });
   app.innerHTML = shell({
@@ -82,12 +84,19 @@ async function refresh() {
     previous?.nextSeq !== current?.shift?.nextSeq || previous?.error !== current?.shift?.error ||
     register?.intent?.shiftId !== current?.intent?.shiftId;
   register = current;
+  if (view === 'cash' && active) {
+    const entries = await local.history(active.id, active.nextSeq, active.nextSeq);
+    if (version !== refreshVersion || view !== 'cash') return;
+    const catalog = new Map(active.catalog.map(p => [p.id, p]));
+    cashSummary = summarizeSales(entries.flatMap(({ display }) => display.kind === 'sale' && !display.voidedBy
+      ? display.items.map(item => ({ ...catalog.get(item.productId), ...item })) : []));
+  }
   if (view === 'history' || (view === 'sale' && lastSale)) {
     const rows = active ? await local.history(active.id, undefined, historyLimit + 1) : [];
     if (version !== refreshVersion) return;
     localRows = rows;
   }
-  if (changed || view === 'history') draw();
+  if (changed || view === 'history' || view === 'cash') draw();
   else drawBadge();
   if (previous && !active && view !== 'admin') {
     view = 'sale';
@@ -263,6 +272,7 @@ const clicks = {
   },
   'navigate': async ({ id }) => {
     view = id;
+    if (id === 'cash') await refresh();
     if (id === 'history') { historyLimit = 50; await refresh(); }
     if (id === 'admin') { draw(); await loadAdmin(); }
     else draw();

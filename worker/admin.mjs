@@ -1,6 +1,20 @@
 import { dateId, identifier, label, requireValue, validateProduct, whole } from '../shared/domain.mjs';
 import { dateKey, emptyDay, profile, profileKey, shopKey, terminalKey } from './ledger.mjs';
 import { atomic, get, list, rows } from './storage.mjs';
+import { summarizeSales } from '../shared/sales-summary.mjs';
+
+async function dailySales(db, storeId, date) {
+  const { results } = await db.prepare(`SELECT item.value AS line, product.value AS product, SUM(json_extract(item.value,'$.quantity')) AS quantity
+    FROM records AS shift JOIN records AS sale
+      ON sale.kind = 'event' AND sale.group_id = shift.group_id || '/' || shift.id
+    JOIN json_each(sale.value,'$.items') AS item
+    LEFT JOIN json_each(shift.value,'$.catalog') AS product
+      ON json_extract(product.value,'$.id') = json_extract(item.value,'$.productId')
+    WHERE shift.kind = 'shift' AND shift.group_id = ? AND json_extract(shift.value,'$.date') = ?
+      AND json_extract(sale.value,'$.kind') = 'sale' AND json_extract(sale.value,'$.voidedBy') IS NULL
+    GROUP BY json_remove(item.value,'$.quantity'), product.value`).bind(storeId, date).all();
+  return summarizeSales(results.map(({ line, product, quantity }) => ({ ...JSON.parse(product), ...JSON.parse(line), quantity })));
+}
 
 export function userId(value) {
   requireValue(typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value), 'UID de Firebase inválido.');
@@ -19,10 +33,10 @@ export async function manage(db, uid, data) {
     const date = dateId(data.date);
     const [shops, users] = await Promise.all([list(db, 'store'), list(db, 'user')]);
     const stores = await Promise.all(shops.map(async ({ id, value }) => {
-      const [day, terminals] = await Promise.all([get(db, dateKey(id, date)), list(db, 'terminal', id)]);
+      const [day, terminals, sales] = await Promise.all([get(db, dateKey(id, date)), list(db, 'terminal', id), dailySales(db, id, date)]);
       return {
         id, name: value.name, active: value.active, catalog: value.catalog, catalogRevision: value.catalogRevision ?? 0,
-        rawStock: value.rawStock ?? 0, day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
+        rawStock: value.rawStock ?? 0, sales, day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
       };
     }));
     return { stores, users: users.map(({ id, value: { pinDigest, syncRevision, syncUntil, ...user } }) =>

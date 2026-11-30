@@ -75,11 +75,19 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   const sale = { ...ids, event: { id: crypto.randomUUID(), kind: 'sale', seq: 1, capturedAt: Date.now(), lines, payments: { pix: 2350 } } };
   await record(DB, uid, sale);
   await record(DB, uid, sale);
-  const balances = (await manage(DB, 'admin', { action: 'overview', date: '2026-11-29' })).stores;
+  const overview = () => manage(DB, 'admin', { action: 'overview', date: opened.date });
+  const balances = (await overview()).stores;
+  assert.deepEqual(balances.map(store => store.sales.churros), [0, 3]);
+  assert.deepEqual(balances[1].sales.fillings.map(f => [f.name, f.quantity]), [
+    ['Churro de chocolate', 1], ['Churro de crema de vainilla', 1], ['Churro Nutella', 1]
+  ]);
+  assert.equal(balances[1].sales.products.reduce((sum, p) => sum + p.amount, 0), 2350);
   assert.deepEqual(balances.map(store => [store.id, store.rawStock]), [['cachoeira', 0], ['ingleses', 7]]);
   const second = { id: crypto.randomUUID(), seq: 2, capturedAt: Date.now() };
   await assert.rejects(record(DB, uid, { ...ids, event: { ...second, kind: 'stock', count: 90, reason: 'Prueba' } }), { code: 'permission-denied' });
-  await record(DB, uid, { ...ids, event: { ...second, kind: 'close', countedCash: 0 } });
+  await record(DB, uid, { ...ids, event: { ...second, kind: 'void', saleId: sale.event.id, reason: 'Prueba', restock: false } });
+  assert.deepEqual((await overview()).stores[1].sales, { churros: 0, products: [], fillings: [] });
+  await record(DB, uid, { ...ids, event: { id: crypto.randomUUID(), seq: 3, capturedAt: Date.now(), kind: 'close', countedCash: 0 } });
   await saveEmployee(env, 'admin', 'Bearer admin-token', { ...employee, active: false, pin: '' });
   await assert.rejects(verifyPinSession(env, session.token.slice(4)), { code: 'unauthenticated' });
   for (let attempt = 0; attempt < 11; attempt++) {

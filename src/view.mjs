@@ -123,13 +123,21 @@ export function salePage({ shift, draft, priced, payment, split, tendered, categ
     ${priced ? `<button class="mobile-order primary" data-action="jump-order">Ver pedido <strong>${brl(priced.amount)}</strong></button>` : ''}
     </div>`;
 }
-export function cashPage(shift) {
+export function salesDetail(summary) {
+  if (!summary.products.length) return '<p>Sin ventas para este período.</p>';
+  return '<h3>Productos vendidos</h3><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Importe</th></tr></thead><tbody>' +
+    summary.products.map(p => `<tr><td>${esc(p.name)}</td><td>${p.quantity}</td><td>${brl(p.amount)}</td></tr>`).join('') +
+    '</tbody></table></div><h3>Churros por relleno</h3>' +
+    (summary.fillings.length ? '<dl class="ledger">' + summary.fillings.map(f => `<div><dt>${esc(f.name)}</dt><dd>${f.quantity}</dd></div>`).join('') + '</dl>' : '<p>Sin churros vendidos.</p>');
+}
+export function cashPage(shift, summary) {
   const disabled = shift.pendingClose || shift.error ? ' disabled' : '';
   return header('Control de caja', `Turno de ${shift.operator} · ${dayLabel(shift.date)}`) +
     `<div class="stats">${[
       ['Saldo esperado en efectivo', brl(expectedCash(shift))],
-      ['Ventas netas', brl(shift.totals.gross - shift.totals.voided)]
+      ['Ventas netas', brl(shift.totals.gross - shift.totals.voided)], ['Churros vendidos', summary.churros]
     ].map(([title, value]) => `<div class="card stat"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
+    <section class="card section"><h2>Detalle de ventas del turno</h2>${salesDetail(summary)}</section>
     <section class="card section"><h2>Movimientos</h2><dl class="ledger">
     ${[['Apertura', shift.openingCash], ...METHODS.map(method => [paymentName[method], shift.totals[method]]),
       ['Ingresos de efectivo', shift.totals.cashIn], ['Retiros de efectivo', shift.totals.cashOut], ['Anulaciones', shift.totals.voided]]
