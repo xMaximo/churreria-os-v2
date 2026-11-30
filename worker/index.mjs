@@ -4,7 +4,10 @@ import { manage, publishReports } from './admin.mjs';
 import { checkRefund, checkSale, context, finishTrading, openShift, record } from './ledger.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from './pin.mjs';
 
+import { correctClosedPayment, salesHistory } from './history.mjs';
+
 const routes = new Map([
+  ['/api/salesHistory', salesHistory], ['/api/correctClosedPayment', correctClosedPayment],
   ['/api/checkSale', checkSale], ['/api/checkRefund', checkRefund],
   ['/api/sessionContext', context], ['/api/startShift', openShift], ['/api/postOperation', record], ['/api/adminConsole', manage]
 ]);

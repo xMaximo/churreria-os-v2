@@ -80,6 +80,7 @@ export async function connect() {
       if (auth.currentUser) await signOut(auth);
       else notify(null);
     },
+    history: call('salesHistory'), correctClosed: call('correctClosedPayment'),
     context: call('sessionContext'), open: call('startShift'), checkSale: call('checkSale'), checkRefund: call('checkRefund'), post: call('postOperation'), admin: call('adminConsole')
   };
 }

@@ -20,6 +20,9 @@ test('fila durável, exclusão mútua, anulación e cierre ordenado', async () =
   const sale = results.find(r => r.status === 'fulfilled').value;
   assert.equal(sale.id, current.draft.id);
   assert.equal((await local.state()).draft, null);
+  await local.queue(uid, { kind: 'payment-change', saleId: sale.id, payments: { pix: 700 }, reason: 'Cobrado por Pix' });
+  assert.equal((await local.state()).shift.totals.cash, 0);
+  assert.equal((await local.state()).shift.totals.pix, 700);
   await local.queue(uid, { kind: 'void', saleId: sale.id, reason: 'teste', restock: true });
   await assert.rejects(() => local.queue(uid, { kind: 'void', saleId: sale.id, reason: 'teste' }), /anular/);
   await local.queue(uid, { kind: 'close', countedCash: 3000, reason: '' });
@@ -27,7 +30,7 @@ test('fila durável, exclusão mútua, anulación e cierre ordenado', async () =
   assert.equal(await local.nextPending('other'), null);
   const first = await local.nextPending(uid);
   await assert.rejects(() => local.acknowledge(uid, first.shift.id, { id: first.entry.id, seq: 2, recordedAt: 1 }), /incompatible/);
-  for (const expected of ['sale', 'void', 'close']) {
+  for (const expected of ['sale', 'payment-change', 'void', 'close']) {
     const { shift, entry } = await local.nextPending(uid);
     assert.equal(entry.raw.kind, expected);
     const receipt = { id: entry.id, seq: entry.seq, recordedAt: 1 };
@@ -38,5 +41,5 @@ test('fila durável, exclusão mútua, anulación e cierre ordenado', async () =
   assert.equal(closed.shift, null);
   assert.equal(closed.lastClose.status, 'closed');
   assert.equal(closed.lastClose.stock, undefined);
-  assert.equal((await local.history(closed.lastClose.id)).length, 3);
+  assert.equal((await local.history(closed.lastClose.id)).length, 4);
 });

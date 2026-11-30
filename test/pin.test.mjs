@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { checkSale, context, finishTrading, openShift, record } from '../worker/ledger.mjs';
 import { starterCatalog } from '../shared/domain.mjs';
 import { manage } from '../worker/admin.mjs';
+import { correctClosedPayment, salesHistory } from '../worker/history.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from '../worker/pin.mjs';
 
 test('PIN vincula um operador à sua local e grava somente o perfil no Firestore', async t => {
@@ -114,7 +115,24 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   now += 60000;
   await assert.rejects(manage(DB, uid, takeover), { code: 'permission-denied' });
   await manage(DB, 'admin', takeover);
+  const correction = { ...ids, saleId: paid.id, id: crypto.randomUUID(), payments: { cash: 350, debit: 2000 }, reason: 'Revisión del comprobante' };
+  await assert.rejects(correctClosedPayment(DB, uid, correction), { code: 'permission-denied' });
+  await correctClosedPayment(DB, 'admin', correction);
+  await correctClosedPayment(DB, 'admin', correction);
+  const history = (period, date) => salesHistory(DB, uid, { storeId: ids.storeId, period, date });
+  for (const period of ['day', 'week', 'month', 'all']) {
+    const rows = (await history(period, opened.date)).sales;
+    assert.equal(rows.length, 2);
+    assert.equal(rows.find(r => r.event.id === paid.id).event.corrections.length, 1);
+  }
+  assert.equal((await history('week', '2026-12-06')).sales.length, 0);
+  assert.equal((await history('week', '2026-12-05')).sales.length, 2);
+  assert.equal((await history('month', '2026-12-01')).sales.length, 0);
+  await assert.rejects(salesHistory(DB, uid, { storeId: 'cachoeira', period: 'all', date: opened.date }), { code: 'permission-denied' });
   const shifts = await manage(DB, 'admin', { action: 'shifts', storeId: ids.storeId, date: opened.date });
+  assert.equal(shifts[0].closing.expected, 350);
+  assert.equal(shifts[0].closing.difference, -350);
+  assert.equal(shifts[0].totals.debit, 2000);
   assert.deepEqual(shifts.map(s => s.slot), ['mañana', 'tarde']);
   assert.equal(shifts[1].closedAt, tarde.cutoff);
   assert.equal(shifts[1].closing.difference, -10);

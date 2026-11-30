@@ -1,4 +1,4 @@
-import { normalizeEvent, postEvent, requireValue, whole } from '../shared/domain.mjs';
+import { correctedSale, normalizeEvent, postEvent, requireValue, whole } from '../shared/domain.mjs';
 
 const KEY = 'register';
 let opening;
@@ -166,12 +166,13 @@ export function queue(uid, payload) {
     delete raw.revision;
     delete raw.expectedSeq;
     const normalized = normalizeEvent(raw, shift.catalog);
-    const original = kind === 'void' ? await value(events.index('byId').get([shift.id, normalized.saleId])) : null;
+    const original = ['void', 'payment-change'].includes(kind) ? await value(events.index('byId').get([shift.id, normalized.saleId])) : null;
     const { totals, closing } = postEvent({ ...shift, stock: null }, normalized, original?.display);
     const display = { ...normalized, closing };
     await value(events.add({ shiftId: shift.id, seq: raw.seq, id: raw.id, raw, display, recordedAt: null }));
     if (original) {
-      original.display.voidedBy = raw.id;
+      if (kind === 'void') original.display.voidedBy = raw.id;
+      else original.display = correctedSale(original.display, normalized, shift.operator);
       await value(events.put(original));
     }
     delete shift.stock;

@@ -8,6 +8,7 @@ export const dayLabel = day => day?.split('-').reverse().join('/') ?? '';
 export const hour = time => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(time);
 export const paymentName = { pix: 'Pix', debit: 'Débito', credit: 'Crédito', cash: 'Efectivo', split: 'Mixto' };
 export const actionName = { sale: 'Venta', void: 'Anulación', stock: 'Recuento de stock', 'cash-in': 'Ingreso de efectivo', 'cash-out': 'Retiro de efectivo', close: 'Cierre', 'receive-stock': 'Entrada de churros crudos', employee: 'Perfil de empleado', user: 'Acceso de usuario', store: 'Local', catalog: 'Catálogo', terminal: 'Caja' };
+actionName['payment-change'] = 'Corrección de pago';
 export const categories = { all: 'Todos', churros: 'Churros', promos: 'Promociones', other: 'Otros' };
 export const symbol = { sale: '▦', cash: '▣', history: '◷', admin: '◫' };
 export const option = (value, name, checked = false) => `<option value="${esc(value)}"${checked ? ' selected' : ''}>${esc(name)}</option>`;
@@ -162,7 +163,7 @@ export function eventsTable(rows, { allowVoid = false, local = false } = {}) {
       <td><button class="text-link" data-action="event-detail" data-id="${esc(event.id)}">${actionName[event.kind]}</button>${event.reason ? `<small>${esc(event.reason)}</small>` : ''}</td>
       <td>${event.amount === undefined ? (event.kind === 'close' ? brl(event.countedCash) : '—') : brl(event.amount)}</td>
       <td><span class="badge ${event.voidedBy || !synced ? 'amber' : 'green'}">${event.voidedBy ? 'Anulada' : synced ? 'Sincronizada' : 'Pendiente'}</span>
-      ${allowVoid && event.kind === 'sale' && !event.voidedBy ? `<button class="text-link" data-action="void" data-id="${esc(event.id)}">Anular</button>` : ''}</td></tr>`;
+      ${allowVoid && event.kind === 'sale' && !event.voidedBy ? `<button class="text-link" data-action="edit-payment" data-id="${esc(event.id)}">Corregir pago</button><button class="text-link" data-action="void" data-id="${esc(event.id)}">Anular</button>` : ''}</td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 export function historyPage(shift, rows, more) {
@@ -170,6 +171,25 @@ export function historyPage(shift, rows, more) {
     `<section class="card section"><h2>Operaciones registradas</h2>
     ${rows.length ? eventsTable(rows, { local: true, allowVoid: !shift.pendingClose && !shift.error }) : panelEmpty('Sin operaciones', 'Aquí aparecerán las ventas y los movimientos de este turno.')}
     ${more ? '<button class="secondary" data-action="history-more">Cargar más</button>' : ''}</section>`;
+}
+export function historyFilters(h, stores, active) {
+  const periods = [...(active ? [['shift','Turno actual']] : []), ['day','Día'], ['week','Últimos 7 días'], ['month','Mes'], ['all','Todo el historial']];
+  return `<div class="card section"><div class="chips">${periods.map(([id, name]) =>
+    `<button class="chip${id === h.period ? ' selected' : ''}" data-action="history-period" data-id="${id}">${name}</button>`).join('')}</div>
+    ${h.period !== 'shift' ? `<label>Foodtruck<select id="history-store">${stores.map(s => option(s.id, s.name, s.id === h.storeId)).join('')}</select></label>` : ''}
+    ${['day','week','month'].includes(h.period) ? `<label>${h.period === 'week' ? 'Siete jornadas hasta el' : h.period === 'month' ? 'Mes' : 'Jornada'}<input id="history-date" type="${h.period === 'month' ? 'month' : 'date'}" value="${esc(h.period === 'month' ? h.date.slice(0,7) : h.date)}"></label>` : ''}</div>`;
+}
+export function periodSales(h, active, isAdmin) {
+  const rows = h.rows.map(({shift, event}, index) => `<tr><td>${dayLabel(shift.date)} · ${hour(event.capturedAt)}<small>${esc(shift.operator)} · ${esc(shift.slot ?? shift.terminalName)}</small></td>
+    <td><button class="text-link" data-action="period-receipt" data-id="${index}">Venta #${event.seq}</button><small>${event.items.map(i => esc(i.quantity + ' × ' + i.name)).join(', ')}</small></td>
+    <td>${brl(event.amount)}<small>${paymentText(event.payments)}</small></td><td>${event.voidedBy ? 'Anulada' : event.paymentRevision ? 'Pago corregido' : 'Registrada'}
+    ${!event.voidedBy && (active?.id === shift.shiftId && !active.pendingClose || isAdmin && shift.status === 'closed') ? `<button class="text-link" data-action="period-correct" data-id="${index}">Corregir pago</button>` : ''}</td></tr>`);
+  return `<section class="card section"><h2>Ventas sincronizadas</h2>${h.error ? `<p class="notice">${esc(h.error)}</p>` : ''}
+    ${rows.length ? '<div class="table-wrap"><table><thead><tr><th>Jornada y turno</th><th>Detalle</th><th>Importe</th><th>Estado</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>' : h.loading ? '<p>Cargando…</p>' : h.error ? '' : '<p>Sin ventas en este período.</p>'}
+    ${h.cursor ? '<button data-action="period-more" class="secondary">Cargar más</button>' : ''}<button data-action="period-refresh" class="quiet">Actualizar</button></section>`;
+}
+function paymentText(payments) {
+  return METHODS.filter(m => payments[m]).map(m => paymentName[m] + ' ' + brl(payments[m])).join(' · ');
 }
 export function closingDetails(closing) {
   return `<dl class="ledger">${[['Efectivo esperado', closing.expected], ['Efectivo contado', closing.countedCash], ['Diferencia', closing.difference]]
@@ -184,6 +204,7 @@ export function receipt(event, shift, synced) {
     ${event.origin ? `<p>Devolución de la venta <code>${esc(event.origin.shiftId)}/${esc(event.origin.saleId)}</code></p>` : ''}
     ${event.payments ? `<p>${METHODS.filter(method => event.payments[method]).map(method => `${paymentName[method]} ${brl(event.payments[method])}`).join(' · ')}</p>` : ''}
     ${!event.items && event.amount !== undefined ? `<p>${brl(event.amount)}</p>` : ''}
+    ${(event.corrections ?? []).map(c => `<p><strong>Corrección de pago · ${esc(c.operator)}</strong><br>${paymentText(c.before)} → ${paymentText(c.after)}<br>${esc(c.reason)}</p>`).join('')}
     ${event.kind === 'void' ? `<p>${event.restock ? 'Stock devuelto' : 'Sin devolución al stock'}</p>` : ''}
     ${event.closing ? closingDetails(event.closing) : event.reason ? `<p>${esc(event.reason)}</p>` : ''}
     <div class="button-row"><button type="button" class="secondary" data-action="print">Imprimir</button></div>`;

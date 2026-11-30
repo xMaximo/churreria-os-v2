@@ -96,6 +96,22 @@ export function priceLines(lines, catalog) {
   whole(amount, 1);
   return { items, amount, stockUsed };
 }
+export function correctionFields(input) {
+  const payments = Object.fromEntries(METHODS.map(m => [m, whole(input.payments?.[m] ?? 0)]));
+  return { saleId: identifier(input.saleId), payments, reason: label(input.reason), paymentRevision: whole(input.paymentRevision ?? 0) };
+}
+export function paymentDelta(sale, correction) {
+  requireValue(sale?.kind === 'sale' && !sale.voidedBy, 'Venta no disponible para corregir.');
+  requireValue((sale.paymentRevision ?? 0) === correction.paymentRevision, 'La venta cambió. Actualizá el historial.');
+  requireValue(METHODS.reduce((sum, m) => sum + correction.payments[m], 0) === sale.amount, 'Los importes deben sumar el total de la venta.');
+  const delta = Object.fromEntries(METHODS.map(m => [m, correction.payments[m] - (sale.payments[m] ?? 0)]));
+  requireValue(Object.values(delta).some(Boolean), 'El pago ya tiene esos importes.');
+  return delta;
+}
+export function correctedSale(sale, correction, operator) {
+  const change = { before: sale.payments, after: correction.payments, reason: correction.reason, at: correction.capturedAt, operator };
+  return { ...sale, payments: correction.payments, paymentRevision: correction.paymentRevision + 1, corrections: [...(sale.corrections ?? []), change] };
+}
 export function normalizeEvent(input, catalog) {
   requireValue(input && typeof input === 'object', 'Operación inválida.');
   const base = {
@@ -103,6 +119,7 @@ export function normalizeEvent(input, catalog) {
     capturedAt: whole(input.capturedAt, 1, 4_102_444_800_000), kind: input.kind
   };
   switch (base.kind) {
+    case 'payment-change': return { ...base, ...correctionFields(input) };
     case 'sale': {
       const priced = priceLines(input.lines, catalog);
       requireValue(input.payments && typeof input.payments === 'object', 'Ingresá el pago.');
@@ -129,6 +146,7 @@ export function postEvent(shift, event, sale) {
   let delta = {};
   let closing = null;
   switch (event.kind) {
+    case 'payment-change': delta = paymentDelta(sale, event); break;
     case 'sale':
       if (stock !== null) {
         requireValue(stock >= event.stockUsed, 'Faltan churros crudos. Pedí a administración que registre la entrada y volvé a sincronizar.');

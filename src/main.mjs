@@ -6,10 +6,47 @@ import { shiftSchedule, expectedCash, METHODS, priceLines, requireValue, starter
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
 import {
   actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
-  option, parseMoney, receipt, salePage, shell, status
+  decimal, historyFilters, periodSales, paymentName, option, parseMoney, receipt, salePage, shell, status
 } from './view.mjs';
 
 const app = document.querySelector('#app');
+const salesLog = { period: 'shift', storeId: '', date: shiftSchedule().date, rows: [], cursor: null, request: 0 };
+async function loadSales(more = false) {
+  const request = ++salesLog.request;
+  if (!more) { salesLog.rows = []; salesLog.cursor = null; }
+  salesLog.loading = true;
+  salesLog.error = null;
+  draw();
+  try {
+    const result = await api.history({ storeId: salesLog.storeId, date: salesLog.date, period: salesLog.period, cursor: salesLog.cursor });
+    if (request === salesLog.request) { salesLog.rows.push(...result.sales); salesLog.cursor = result.cursor; }
+  } catch (error) {
+    if (request === salesLog.request) salesLog.error = errorText(error);
+  } finally {
+    if (request === salesLog.request) { salesLog.loading = false; draw(); }
+  }
+}
+function correctPayment(event, targetShift, closed = false) {
+  const requestId = crypto.randomUUID();
+  const paidWith = METHODS.filter(m => event.payments[m]);
+  const selected = paidWith.length === 1 ? paidWith[0] : 'split';
+  modalForm('Corregir medio de pago', `<p>Venta #${event.seq} · Total ${brl(event.amount)}</p>
+    <label>Medio de pago correcto<select name="correct-method">${[...METHODS,'split'].map(m => option(m, paymentName[m], selected === m)).join('')}</select></label>
+    <div id="correct-split"${selected === 'split' ? '' : ' hidden'}>` +
+    METHODS.map(m => moneyInput(m, paymentName[m], decimal(event.payments[m] ?? 0), false)).join('') + '</div>' + reasonField(), 'Guardar corrección', async data => {
+      const method = data.get('correct-method');
+      const payments = method === 'split' ? Object.fromEntries(METHODS.map(m => [m, parseMoney(data.get(m), true)])) : { [method]: event.amount };
+      const fields = { saleId: event.id, paymentRevision: event.paymentRevision ?? 0, payments, reason: data.get('reason') };
+      if (closed) await api.correctClosed({ ...fields, id: requestId, shiftId: targetShift, storeId: salesLog.storeId });
+      else {
+        requireValue(shift()?.id === targetShift, 'El turno cambió. Actualizá el historial.');
+        await saveOperation({ ...fields, kind: 'payment-change' }, salesLog.period !== 'shift');
+        if (lastSale?.id === event.id) lastSale = null;
+      }
+      closeModal();
+      if (salesLog.period !== 'shift') await loadSales();
+    });
+}
 let cashSummary = summarizeSales([]);
 let emailLogin = false;
 const dialog = document.createElement('dialog');
@@ -52,6 +89,7 @@ function draw() {
   }
   const isAdmin = session?.user.role === 'admin';
   const nav = active ? [['sale', 'Venta'], ['cash', 'Caja'], ['history', 'Historial']] : [['sale', 'Turno']];
+  if (!active && session?.stores?.length) nav.push(['history', 'Historial']);
   if (isAdmin) nav.push(['admin', 'Administración']);
   const focused = document.activeElement;
   const searchActive = focused?.id === 'product-search';
@@ -60,11 +98,13 @@ function draw() {
   const selection = (searchActive || paymentField) ? [focused.selectionStart, focused.selectionEnd] : null;
   let content;
   if (view === 'admin' && isAdmin) content = adminPage(admin);
+  else if (view === 'history') content = historyFilters(salesLog, session?.stores ?? [], active) +
+    (active && salesLog.period === 'shift' ? historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit) : periodSales(salesLog, active, isAdmin));
   else if (!active) content = openingPage(session?.stores ?? [], storeId,
     register?.lastClose?.uid === user.uid ? register.lastClose : null, register?.intent?.uid === user.uid ? register.intent : null,
     !!register?.shift || (!!register?.intent && register.intent.uid !== user.uid) || session?.occupied, loadingError, user.uid.startsWith('employee-'));
   else if (view === 'cash') content = cashPage(active, cashSummary);
-  else if (view === 'history') content = historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit);
+
   else content = salePage({ shift: active, draft: draft(), priced: priced(), payment, split, tendered, category, query, lastSale });
   if (active && view !== 'admin' && shiftNotice(active)) content = `<p class="notice">${shiftNotice(active)}</p>` + content;
   app.innerHTML = shell({
@@ -97,7 +137,7 @@ async function refresh() {
     cashSummary = summarizeSales(entries.flatMap(({ display }) => display.kind === 'sale' && !display.voidedBy
       ? display.items.map(item => ({ ...catalog.get(item.productId), ...item })) : []));
   }
-  if (view === 'history' || (view === 'sale' && lastSale)) {
+  if ((view === 'history' && salesLog.period === 'shift') || (view === 'sale' && lastSale)) {
     const rows = active ? await local.history(active.id, undefined, historyLimit + 1) : [];
     if (version !== refreshVersion) return;
     localRows = rows;
@@ -217,12 +257,12 @@ function download(name, type, content) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
-async function saveOperation(payload) {
+async function saveOperation(payload, waitForSync = false) {
   const event = await local.queue(user.uid, payload);
   if (event.kind === 'sale') lastSale = event;
   await refresh();
   if (event.kind !== 'sale') message(event.kind === 'close' ? 'Cierre guardado en el dispositivo.' : 'Operación guardada en el dispositivo.');
-  sideTask(flush());
+  if (waitForSync) await flush(); else sideTask(flush());
   return event;
 }
 async function addProduct(id, flavors, expectedRevision = register.revision) {
@@ -281,7 +321,13 @@ const clicks = {
   'navigate': async ({ id }) => {
     view = id;
     if (id === 'cash') await refresh();
-    if (id === 'history') { historyLimit = 50; await refresh(); }
+    if (id === 'history') {
+      historyLimit = 50;
+      salesLog.storeId = shift()?.storeId ?? session?.stores[0]?.id;
+      salesLog.date = shiftSchedule().date;
+      salesLog.period = shift() ? 'shift' : 'day';
+      if (shift()) await refresh(); else await loadSales();
+    }
     if (id === 'admin') { draw(); await loadAdmin(); }
     else draw();
     window.scrollTo(0, 0);
@@ -321,6 +367,21 @@ const clicks = {
     modalForm('Cierre de turno', `<p>${esc(closed.storeName)} · ${esc(closed.terminalName)}</p>${closingDetails(closed.closing)}
       <button type="button" class="secondary" data-action="print">Imprimir</button>`);
   },
+  'history-period': async ({ id }) => {
+    salesLog.period = id;
+    if (id === 'shift') await refresh(); else await loadSales();
+  },
+  'period-more': () => loadSales(true),
+  'period-refresh': () => loadSales(),
+  'period-receipt': ({ id }) => {
+    const row = salesLog.rows[id];
+    modalForm('Comprobante de venta', receipt(row.event, { ...row.shift, id: row.shift.shiftId }, true));
+  },
+  'period-correct': ({ id }) => {
+    const row = salesLog.rows[id];
+    correctPayment(row.event, row.shift.shiftId, row.shift.status === 'closed');
+  },
+  'edit-payment': ({ id }) => correctPayment(localRows.find(row => row.id === id).display, shift().id),
   'history-more': async () => { historyLimit += 50; await refresh(); },
   'event-detail': ({ id }) => {
     if (view === 'admin') {
@@ -540,6 +601,12 @@ document.addEventListener('input', event => {
   } else if (METHODS.includes(target.name)) split[target.name] = target.value;
 });
 document.addEventListener('change', event => {
+  if (event.target.name === 'correct-method') document.querySelector('#correct-split').hidden = event.target.value !== 'split';
+  if (event.target.id === 'history-store') { salesLog.storeId = event.target.value; sideTask(loadSales()); }
+  if (event.target.id === 'history-date' && event.target.value) {
+    salesLog.date = event.target.value + (salesLog.period === 'month' ? '-01' : '');
+    sideTask(loadSales());
+  }
   if (event.target.id === 'open-store') { storeId = event.target.value; draw(); }
   if (event.target.id === 'report-date' && event.target.value) {
     Object.assign(admin, { date: event.target.value, data: null, detail: null, events: null });
@@ -585,6 +652,8 @@ async function init() {
       const previousUid = user?.uid;
       user = account;
       if (previousUid !== account?.uid) {
+        salesLog.request++;
+        salesLog.rows = [];
         session = null;
         loadingError = null;
         view = 'sale';

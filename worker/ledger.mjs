@@ -1,5 +1,5 @@
 import {
-  addTotals, blankTotals, shiftSchedule, identifier, normalizeEvent, postEvent, priceLines, requireValue, whole
+  addTotals, blankTotals, correctedSale, shiftSchedule, identifier, normalizeEvent, postEvent, priceLines, requireValue, whole
 } from '../shared/domain.mjs';
 import { atomic, get, list } from './storage.mjs';
 
@@ -173,7 +173,7 @@ export async function record(db, uid, input, intervention = false) {
     requireValue(shift.nextSeq === event.seq, 'Es necesario conciliar la secuencia del dispositivo.', 'failed-precondition');
     const dayRow = dateKey(storeId, shift.date);
     const terminalRow = terminalKey(storeId, shift.terminalId);
-    const saleRow = event.kind === 'void' ? eventKey(storeId, shift.id, event.saleId) : null;
+    const saleRow = ['void', 'payment-change'].includes(event.kind) ? eventKey(storeId, shift.id, event.saleId) : null;
     const [daily, terminal, device, sale] = await tx.getAll(dayRow, terminalRow, deviceRow, ...(saleRow ? [saleRow] : []));
     requireValue(terminal?.activeShiftId === shift.id && device?.active?.shiftId === shift.id && device.active.storeId === storeId,
       'Es necesario conciliar la vinculación del turno.', 'failed-precondition');
@@ -193,7 +193,7 @@ export async function record(db, uid, input, intervention = false) {
       data: { storeId, shiftId: shift.id, reason: event.reason, operator: shift.operator } });
     if (closing) audit.closing = closing;
     tx.set(operation, audit);
-    if (saleRow) tx.set(saleRow, { ...sale, voidedBy: event.id });
+    if (saleRow) tx.set(saleRow, event.kind === 'void' ? { ...sale, voidedBy: event.id } : correctedSale(sale, event, user.name));
     const shiftUpdate = { stock, totals, nextSeq: shift.nextSeq + 1, lastRecordedAt: now };
     const dayUpdate = { totals: addTotals(day.totals, delta) };
     if (closing) {
