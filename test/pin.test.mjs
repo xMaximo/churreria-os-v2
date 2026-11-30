@@ -93,7 +93,15 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   const paid = { ...sale.event, seq: 3, id: crypto.randomUUID() };
   await record(DB, uid, { ...ids, event: paid });
   await record(DB, uid, { ...ids, event: { id: crypto.randomUUID(), seq: 4, capturedAt: Date.now(), kind: 'close', countedCash: 0 } });
-  await assert.rejects(openShift(DB, uid, { ...ids, shiftId: crypto.randomUUID() }), /ya se abrió/);
+  now += 60_000;
+  const phone = { ...ids, installationId: crypto.randomUUID(), shiftId: crypto.randomUUID() };
+  assert.ok((await context(DB, uid, phone)).stores[0].terminals.some(t => t.id === ids.terminalId));
+  const reopened = await openShift(DB, uid, phone);
+  assert.equal(reopened.slot, 'mañana');
+  assert.equal(reopened.receivedFrom.shiftId, ids.shiftId);
+  assert.equal(reopened.totals.sold, 0);
+  await assert.rejects(openShift(DB, uid, { ...ids, shiftId: crypto.randomUUID() }), /turno/);
+  await record(DB, uid, { ...phone, event: { id: crypto.randomUUID(), seq: 1, capturedAt: now, kind: 'close', countedCash: 0 } });
   now = Date.parse('2026-11-29T16:00:00-03:00');
   const evening = { ...ids, shiftId: crypto.randomUUID(), openingCash: 100 };
   const tarde = await openShift(DB, uid, evening);
@@ -133,11 +141,11 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   assert.equal(shifts[0].closing.expected, 350);
   assert.equal(shifts[0].closing.difference, -350);
   assert.equal(shifts[0].totals.debit, 2000);
-  assert.deepEqual(shifts.map(s => s.slot), ['mañana', 'tarde']);
-  assert.equal(shifts[1].closedAt, tarde.cutoff);
-  assert.equal(shifts[1].closing.difference, -10);
-  assert.equal(shifts[1].closedBy, 'admin');
-  assert.equal(shifts[1].totals.cashOut, 10);
+  assert.deepEqual(shifts.map(s => s.slot), ['mañana', 'mañana', 'tarde']);
+  assert.equal(shifts[2].closedAt, tarde.cutoff);
+  assert.equal(shifts[2].closing.difference, -10);
+  assert.equal(shifts[2].closedBy, 'admin');
+  assert.equal(shifts[2].totals.cashOut, 10);
   assert.equal(shifts[0].totals.cashOut, 0);
   const spend = { action: 'save-expense', id: crypto.randomUUID(), unit: 'ingleses', date: opened.date,
     description: 'Harina', category: 'Mercadería e insumos', amount: 750 };

@@ -85,7 +85,11 @@ export async function openShift(db, uid, input) {
     requireValue(Array.isArray(shop.catalog) && shop.catalog.length > 0, 'Cargá el catálogo antes de abrir el turno.', 'failed-precondition');
     requireValue(slot, 'La caja abre a las 08:00. La jornada anterior terminó a las 03:00.');
     const day = daily ?? emptyDay(date);
-    requireValue(!day.slots?.[slot], 'Este turno ya se abrió en la jornada. Revisá el cierre en Administración.');
+    const lastInSlot = day.slots?.[slot];
+    if (lastInSlot) {
+      const previous = await tx.get(shiftKey(storeId, lastInSlot));
+      requireValue(previous?.status === 'closed', 'El turno anterior todavía tiene un cierre pendiente.');
+    }
     // Existing installations may have opened a shift before store-wide locks existed.
     const terminals = await list(db, 'terminal', storeId);
     for (const row of terminals) {
@@ -93,7 +97,7 @@ export async function openShift(db, uid, input) {
       requireValue(!other?.activeShiftId, 'Hay un turno pendiente de entrega en este foodtruck.');
     }
     requireValue(!shop.activeShiftId, 'El turno anterior todavía está abierto.');
-    const prior = slot === 'tarde' && shop.lastDelivery?.date === date ? shop.lastDelivery : null;
+    const prior = shop.lastDelivery?.date === date ? shop.lastDelivery : null;
     const shift = { slot, handover, cutoff, receivedFrom: prior,
       id: shiftId, storeId, storeName: shop.name, terminalId, terminalName: terminal.name,
       date, uid, operator: user.name, installationId, status: 'open', openedAt: now,
@@ -204,7 +208,7 @@ export async function record(db, uid, input, intervention = false) {
         closed: day.closed + 1, countedCash: day.countedCash + closing.countedCash,
         expectedCash: day.expectedCash + closing.expected, difference: day.difference + closing.difference
       });
-      tx.set(terminalRow, { ...terminal, activeShiftId: null, operatorUid: null, stock });
+      tx.set(terminalRow, { ...terminal, activeShiftId: null, installationId: null, operatorUid: null, stock });
       tx.set(deviceRow, { active: null });
       const owner = await tx.get(profileKey(shift.uid));
       tx.set(profileKey(shift.uid), { ...owner, activeShiftCount: Math.max(0, (owner.activeShiftCount ?? 1) - 1) });
