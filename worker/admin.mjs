@@ -1,9 +1,9 @@
 import { dateId, identifier, label, requireValue, validateProduct, whole } from '../shared/domain.mjs';
-import { dateKey, emptyDay, profile, profileKey, shopKey, terminalKey } from './ledger.mjs';
+import { dateKey, emptyDay, profile, profileKey, record, shiftKey, shopKey, terminalKey } from './ledger.mjs';
 import { atomic, get, list, rows } from './storage.mjs';
 import { summarizeSales } from '../shared/sales-summary.mjs';
 
-async function dailySales(db, storeId, date) {
+async function dailySales(db, storeId, date, shiftId = null) {
   const { results } = await db.prepare(`SELECT item.value AS line, product.value AS product, SUM(json_extract(item.value,'$.quantity')) AS quantity
     FROM records AS shift JOIN records AS sale
       ON sale.kind = 'event' AND sale.group_id = shift.group_id || '/' || shift.id
@@ -12,7 +12,8 @@ async function dailySales(db, storeId, date) {
       ON json_extract(product.value,'$.id') = json_extract(item.value,'$.productId')
     WHERE shift.kind = 'shift' AND shift.group_id = ? AND json_extract(shift.value,'$.date') = ?
       AND json_extract(sale.value,'$.kind') = 'sale' AND json_extract(sale.value,'$.voidedBy') IS NULL
-    GROUP BY json_remove(item.value,'$.quantity'), product.value`).bind(storeId, date).all();
+      AND (? IS NULL OR shift.id = ?)
+    GROUP BY json_remove(item.value,'$.quantity'), product.value`).bind(storeId, date, shiftId, shiftId).all();
   return summarizeSales(results.map(({ line, product, quantity }) => ({ ...JSON.parse(product), ...JSON.parse(line), quantity })));
 }
 
@@ -34,19 +35,31 @@ export async function manage(db, uid, data) {
     const [shops, users] = await Promise.all([list(db, 'store'), list(db, 'user')]);
     const stores = await Promise.all(shops.map(async ({ id, value }) => {
       const [day, terminals, sales] = await Promise.all([get(db, dateKey(id, date)), list(db, 'terminal', id), dailySales(db, id, date)]);
+      const shifts = await Promise.all(Object.values(day?.slots ?? {}).map(shiftId => get(db, shiftKey(id, shiftId))));
+      const schedule = shifts.filter(Boolean).map(s => ({
+        slot: s.slot, operator: s.operator, status: s.status === 'closed' ? 'Cerrado' : s.cutoff <= Date.now() ? 'Arqueo pendiente' : 'Abierto',
+        discrepancy: !!s.receivedFrom && s.openingCash !== s.receivedFrom.countedCash
+      }));
       return {
-        id, name: value.name, active: value.active, catalog: value.catalog, catalogRevision: value.catalogRevision ?? 0,
+        schedule, id, name: value.name, active: value.active, catalog: value.catalog, catalogRevision: value.catalogRevision ?? 0,
         rawStock: value.rawStock ?? 0, sales, day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
       };
     }));
     return { stores, users: users.map(({ id, value: { pinDigest, syncRevision, syncUntil, ...user } }) =>
       ({ uid: id, ...user, pinAccount: Boolean(pinDigest) })) };
   }
+  if (data.action === 'handover-close') {
+    const shift = await get(db, shiftKey(data.storeId, data.shiftId));
+    requireValue(shift, 'Turno inexistente.');
+    return record(db, uid, { storeId: shift.storeId, shiftId: shift.id, installationId: shift.installationId,
+      event: { kind: 'close', id: data.id, seq: data.seq, capturedAt: data.at, countedCash: data.countedCash, reason: label(data.reason) } }, true);
+  }
   if (data.action === 'shifts') {
     const storeId = identifier(data.storeId);
     const date = dateId(data.date);
     const result = await rows(db, "SELECT id, value FROM records WHERE kind = 'shift' AND group_id = ? AND json_extract(value, '$.date') = ?", storeId, date);
-    return result.map(row => row.value).sort((a, b) => b.openedAt - a.openedAt);
+    return Promise.all(result.map(row => row.value).sort((a, b) => a.openedAt - b.openedAt)
+      .map(async shift => ({ ...shift, sales: await dailySales(db, storeId, date, shift.id) })));
   }
   if (data.action === 'events') {
     const group = `${identifier(data.storeId)}/${identifier(data.shiftId)}`;

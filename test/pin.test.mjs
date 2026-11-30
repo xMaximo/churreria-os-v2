@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { checkSale, context, openShift, record } from '../worker/ledger.mjs';
+import { checkSale, context, finishTrading, openShift, record } from '../worker/ledger.mjs';
 import { starterCatalog } from '../shared/domain.mjs';
 import { manage } from '../worker/admin.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from '../worker/pin.mjs';
 
 test('PIN vincula um operador à sua local e grava somente o perfil no Firestore', async t => {
+  let now = Date.parse('2026-11-29T08:00:00-03:00');
+  t.mock.method(Date, 'now', () => now);
   const database = new DatabaseSync(':memory:');
   t.after(() => database.close());
   const DB = {
@@ -87,10 +89,42 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   await assert.rejects(record(DB, uid, { ...ids, event: { ...second, kind: 'stock', count: 90, reason: 'Prueba' } }), { code: 'permission-denied' });
   await record(DB, uid, { ...ids, event: { ...second, kind: 'void', saleId: sale.event.id, reason: 'Prueba', restock: false } });
   assert.deepEqual((await overview()).stores[1].sales, { churros: 0, products: [], fillings: [] });
-  await record(DB, uid, { ...ids, event: { id: crypto.randomUUID(), seq: 3, capturedAt: Date.now(), kind: 'close', countedCash: 0 } });
+  const paid = { ...sale.event, seq: 3, id: crypto.randomUUID() };
+  await record(DB, uid, { ...ids, event: paid });
+  await record(DB, uid, { ...ids, event: { id: crypto.randomUUID(), seq: 4, capturedAt: Date.now(), kind: 'close', countedCash: 0 } });
+  await assert.rejects(openShift(DB, uid, { ...ids, shiftId: crypto.randomUUID() }), /ya se abrió/);
+  now = Date.parse('2026-11-29T16:00:00-03:00');
+  const evening = { ...ids, shiftId: crypto.randomUUID(), openingCash: 100 };
+  const tarde = await openShift(DB, uid, evening);
+  assert.equal(tarde.slot, 'tarde');
+  assert.equal(tarde.receivedFrom.countedCash, 0);
+  await assert.rejects(openShift(DB, uid, { ...ids, installationId: crypto.randomUUID(), shiftId: crypto.randomUUID() }), /turno/);
+  const refund = { id: crypto.randomUUID(), seq: 1, capturedAt: now, kind: 'cash-out', amount: 10,
+    reason: 'Devolución parcial', origin: { shiftId: opened.id, saleId: paid.id } };
+  await record(DB, uid, { ...evening, event: refund });
+  await record(DB, uid, { ...evening, event: refund });
+  now = Date.parse('2026-11-30T02:59:59-03:00');
+  await checkSale(DB, uid, { ...evening, lines });
+  now += 1000;
+  await finishTrading(DB, now);
+  assert.equal((await context(DB, uid, evening)).active.status, 'awaiting-count');
+  await assert.rejects(checkSale(DB, uid, { ...evening, lines }), /03:00/);
+  await assert.rejects(record(DB, uid, { ...evening, event: { ...sale.event, id: crypto.randomUUID(), capturedAt: now } }), /03:00/);
+  const takeover = { action: 'handover-close', ...evening, seq: 2, at: now + 60000, id: crypto.randomUUID(), reason: 'Relevo con arqueo pendiente', countedCash: 80 };
+  now += 60000;
+  await assert.rejects(manage(DB, uid, takeover), { code: 'permission-denied' });
+  await manage(DB, 'admin', takeover);
+  const shifts = await manage(DB, 'admin', { action: 'shifts', storeId: ids.storeId, date: opened.date });
+  assert.deepEqual(shifts.map(s => s.slot), ['mañana', 'tarde']);
+  assert.equal(shifts[1].closedAt, tarde.cutoff);
+  assert.equal(shifts[1].closing.difference, -10);
+  assert.equal(shifts[1].closedBy, 'admin');
+  assert.equal(shifts[1].totals.cashOut, 10);
+  assert.equal(shifts[0].totals.cashOut, 0);
+  await assert.rejects(openShift(DB, uid, { ...ids, shiftId: crypto.randomUUID() }), /08:00/);
   await saveEmployee(env, 'admin', 'Bearer admin-token', { ...employee, active: false, pin: '' });
   await assert.rejects(verifyPinSession(env, session.token.slice(4)), { code: 'unauthenticated' });
-  for (let attempt = 0; attempt < 11; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     await assert.rejects(pinLogin(env, request, '12345678'), { code: 'unauthenticated' });
   }
   await assert.rejects(pinLogin(env, request, '12345678'), { code: 'resource-exhausted' });

@@ -39,6 +39,15 @@ export function businessDate(ms = Date.now()) {
   const [month, day, year] = reportDate.format(ms).split('/');
   return `${year}-${month}-${day}`;
 }
+// Florianópolis operates on Brasília time (UTC−03:00).
+export function shiftSchedule(now = Date.now()) {
+  const date = businessDate(now - 3 * 3600000);
+  const start = Date.parse(date + 'T08:00:00-03:00');
+  const handover = start + 8 * 3600000;
+  const cutoff = start + 19 * 3600000;
+  const slot = now < start || now >= cutoff ? null : now < handover ? 'mañana' : 'tarde';
+  return { date, slot, handover, cutoff };
+}
 export function dateId(value) {
   requireValue(typeof value === 'string' && /^20\d\d-\d\d-\d\d$/.test(value), 'Fecha inválida.');
   const time = Date.parse(value + 'T00:00:00Z');
@@ -103,7 +112,8 @@ export function normalizeEvent(input, catalog) {
     }
     case 'cash-in':
     case 'cash-out':
-      return { ...base, amount: whole(input.amount, 1), reason: label(input.reason) };
+      return { ...base, amount: whole(input.amount, 1), reason: label(input.reason),
+        ...(base.kind === 'cash-out' && input.origin ? { origin: { shiftId: identifier(input.origin.shiftId), saleId: identifier(input.origin.saleId) } } : {}) };
     case 'stock':
       return { ...base, count: whole(input.count, 0, 100_000), reason: label(input.reason) };
     case 'void':

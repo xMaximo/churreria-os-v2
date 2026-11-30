@@ -2,7 +2,7 @@ import './style.css';
 import * as local from './local.mjs';
 import { summarizeSales } from '../shared/sales-summary.mjs';
 import { connect, errorText, transient } from './firebase.mjs';
-import { businessDate, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
+import { shiftSchedule, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
 import {
   actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
@@ -20,7 +20,12 @@ document.body.append(dialog, toast);
 let api, user, session, register, loadingError, modal, lastSale, notifyTimer;
 let view = 'sale', category = 'all', query = '', storeId, checkoutId, payment = 'pix', split = {}, tendered = '';
 let localRows = [], historyLimit = 50, busy = false, syncing = false, retryAt = 0, failures = 0, opening = false, openingRetryAt = 0;
-const admin = { date: businessDate(), tab: 'overview', data: null, request: 0 };
+const admin = { date: shiftSchedule().date, tab: 'overview', data: null, request: 0 };
+function shiftNotice(active) {
+  if (active?.cutoff <= Date.now()) return 'Jornada finalizada a las 03:00. Entrá en Caja para completar el arqueo.';
+  if (active?.slot === 'mañana' && active.handover <= Date.now()) return 'Hora del relevo. Terminá el pedido en curso y entregá el efectivo desde Caja.';
+  return '';
+}
 
 function message(text, failure = false) {
   clearTimeout(notifyTimer);
@@ -61,6 +66,7 @@ function draw() {
   else if (view === 'cash') content = cashPage(active, cashSummary);
   else if (view === 'history') content = historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit);
   else content = salePage({ shift: active, draft: draft(), priced: priced(), payment, split, tendered, category, query, lastSale });
+  if (active && view !== 'admin' && shiftNotice(active)) content = `<p class="notice">${shiftNotice(active)}</p>` + content;
   app.innerHTML = shell({
     nav, user: session?.user ?? { name: active?.operator ?? user.email, role: '' }, store: active, view, content, sync: netBadge()
   });
@@ -109,9 +115,10 @@ async function context() {
   if (!user || !navigator.onLine) return;
   const uid = user.uid;
   try {
-    const loaded = await api.context({ installationId: register.installationId });
+    const loaded = await api.context({ installationId: register.installationId, localShiftId: register.shift?.id, localStoreId: register.shift?.storeId });
     if (user?.uid !== uid) return;
     session = loaded;
+    if (loaded.closed && loaded.closed.id === register.shift?.id) { await local.acceptRemoteClose(loaded.closed); register = await local.state(); }
     loadingError = null;
     if (loaded.active && !register.shift && !register.intent) await local.resumeShift(uid, loaded.active);
   } catch (error) {
@@ -266,6 +273,7 @@ const clicks = {
   'print': () => window.print(),
   'jump-order': () => document.querySelector('#pedido')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   'logout': async () => {
+    if (register.shift && navigator.onLine) await context();
     const current = await local.state();
     requireValue(current.shift?.uid !== user.uid && current.intent?.uid !== user.uid, 'Sincronizá y cerrá el turno antes de salir.');
     await api.logout();
@@ -347,6 +355,16 @@ const clicks = {
       closeModal();
     });
   },
+  'backup-relevo': async () => {
+    requireValue(session?.user.role === 'admin', 'Acceso exclusivo de administración.');
+    const registers = await local.archivedRegisters();
+    if (!registers.length) { message('Sin operaciones pendientes archivadas en este dispositivo.'); return; }
+    const rows = await Promise.all(registers.map(async ({ shift, draft }) => ({
+      storeId: shift.storeId, shiftId: shift.id, operator: shift.operator, draft,
+      events: (await local.history(shift.id, shift.nextSeq, shift.nextSeq - shift.acknowledged - 1)).reverse().map(row => row.raw)
+    })));
+    download('relevos-pendientes.json', 'application/json', JSON.stringify(rows, null, 2));
+  },
   'backup': async () => {
     const active = shift();
     if (!active) return;
@@ -391,6 +409,15 @@ const clicks = {
       document.querySelector('#admin-detail')?.scrollIntoView({ block: 'nearest' });
     }
   },
+  'handover-close': ({ id, store }) => {
+    const shift = admin.detail.rows.find(row => row.id === id);
+    const request = { id: crypto.randomUUID(), at: Date.now(), seq: shift.nextSeq };
+    modalForm('Cerrar por relevo', '<p>Confirmá que el dispositivo terminó de sincronizar. Contá el efectivo que queda en la caja.</p>' +
+      moneyInput('amount', 'Efectivo contado') + reasonField(), 'Registrar cierre', async data => {
+        await mutate({ action: 'handover-close', storeId: store, shiftId: id, ...request, countedCash: parseMoney(data.get('amount')), reason: data.get('reason') });
+        await clicks['admin-shifts']({ id: store });
+      });
+  },
   'admin-events': async ({ id, store }) => {
     const selected = { id, store, shift: admin.detail.rows.find(row => row.id === id), rows: [] };
     admin.events = selected;
@@ -427,9 +454,18 @@ const clicks = {
   }
 };
 for (const kind of ['cash-in', 'cash-out']) {
-  clicks[kind] = () => modalForm('Registrar ' + actionName[kind].toLowerCase(), moneyInput('amount', 'Importe en efectivo') + reasonField(),
+  clicks[kind] = () => modalForm('Registrar ' + actionName[kind].toLowerCase(), moneyInput('amount', 'Importe en efectivo') + reasonField() +
+    (kind === 'cash-out' ? '<label>Referencia del comprobante si devolvés una venta de otro turno<input name="origin" placeholder="Turno/Venta"></label>' : ''),
     'Registrar', async data => {
-      await saveOperation({ kind, amount: parseMoney(data.get('amount')), reason: data.get('reason') });
+      const amount = parseMoney(data.get('amount'));
+      let origin;
+      if (data.get('origin')?.trim()) {
+        const parts = data.get('origin').trim().split('/');
+        requireValue(parts.length === 2, 'Copiá la referencia completa del comprobante.');
+        origin = { shiftId: parts[0], saleId: parts[1] };
+        await api.checkRefund({ storeId: shift().storeId, shiftId: shift().id, origin, amount });
+      }
+      await saveOperation({ kind, amount, reason: data.get('reason'), ...(origin ? { origin } : {}) });
       closeModal();
     });
 }
@@ -526,7 +562,10 @@ document.addEventListener('visibilitychange', () => {
 observe();
 function observe() {
   local.observeLocal(() => sideTask(refresh()));
+  let clockState = '';
   setInterval(() => {
+    const next = shiftNotice(shift()) + (shiftSchedule().slot ?? '');
+    if (next !== clockState) { clockState = next; if (user) draw(); }
     if (register?.intent?.uid === user?.uid && register?.intent && Date.now() >= openingRetryAt) {
       sideTask(sendOpening());
     }

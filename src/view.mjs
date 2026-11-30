@@ -1,4 +1,4 @@
-import { businessDate, expectedCash, METHODS } from '../shared/domain.mjs';
+import { businessDate, expectedCash, METHODS, shiftSchedule } from '../shared/domain.mjs';
 
 export const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -81,8 +81,9 @@ export function openingPage(stores, storeId, lastClose, intent, occupied, loadEr
           <input type="hidden" name="storeId" value="${esc(selected.id)}"><input type="hidden" name="terminalId" value="${esc(assigned.id)}">` : `
         <label>Local<select id="open-store" name="storeId" aria-label="Local">${stores.map(store => option(store.id, store.name, store.id === selected.id)).join('')}</select></label>
         <label>Caja<select name="terminalId" aria-label="Caja" required>${selected.terminals.length ? selected.terminals.map(t => option(t.id, t.name)).join('') : option('', 'No hay cajas disponibles en este dispositivo')}</select></label>`}
-        ${moneyInput('openingCash', 'Efectivo inicial', '0,00')}
-        <button type="submit" class="primary"${selected.terminals.length ? '' : ' disabled'}>Abrir turno</button>
+        <p>${shiftSchedule().slot ? 'Turno ' + shiftSchedule().slot + ' · Contá el efectivo que recibís antes de abrir.' : 'Caja cerrada hasta las 08:00.'}</p>
+        ${moneyInput('openingCash', 'Efectivo recibido y contado')}
+        <button type="submit" class="primary"${selected.terminals.length && shiftSchedule().slot ? '' : ' disabled'}>Confirmar efectivo y abrir turno</button>
       </form>`}
     </section>`;
 }
@@ -179,6 +180,8 @@ export function receipt(event, shift, synced) {
     <p>${esc(actionName[event.kind])} #${String(event.seq).padStart(4, '0')} · ${hour(event.capturedAt)} · ${synced ? 'Sincronizada' : 'Guardada en el dispositivo'}</p>
     ${event.items ? `<dl class="ledger">${event.items.map(item => `<div><dt>${item.quantity} × ${esc(item.name)}${item.flavors.length ? `<small>${item.flavors.map(f => esc(f.name)).join(' · ')}</small>` : ''}</dt><dd>${brl(item.quantity * item.unitPrice)}</dd></div>`).join('')}</dl>
       <div class="total"><span>Total</span><strong>${brl(event.amount)}</strong></div>` : ''}
+    ${event.kind === 'sale' ? `<p>Referencia para devolución <code>${esc(shift.id)}/${esc(event.id)}</code></p>` : ''}
+    ${event.origin ? `<p>Devolución de la venta <code>${esc(event.origin.shiftId)}/${esc(event.origin.saleId)}</code></p>` : ''}
     ${event.payments ? `<p>${METHODS.filter(method => event.payments[method]).map(method => `${paymentName[method]} ${brl(event.payments[method])}`).join(' · ')}</p>` : ''}
     ${!event.items && event.amount !== undefined ? `<p>${brl(event.amount)}</p>` : ''}
     ${event.kind === 'void' ? `<p>${event.restock ? 'Stock devuelto' : 'Sin devolución al stock'}</p>` : ''}

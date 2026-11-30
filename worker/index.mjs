@@ -1,11 +1,11 @@
 import { businessDate, DomainError, requireValue } from '../shared/domain.mjs';
 import { authSettings, authenticate } from './auth.mjs';
 import { manage, publishReports } from './admin.mjs';
-import { checkSale, context, openShift, record } from './ledger.mjs';
+import { checkRefund, checkSale, context, finishTrading, openShift, record } from './ledger.mjs';
 import { pinLogin, saveEmployee, verifyPinSession } from './pin.mjs';
 
 const routes = new Map([
-  ['/api/checkSale', checkSale],
+  ['/api/checkSale', checkSale], ['/api/checkRefund', checkRefund],
   ['/api/sessionContext', context], ['/api/startShift', openShift], ['/api/postOperation', record], ['/api/adminConsole', manage]
 ]);
 const statuses = { 'invalid-argument': 400, 'failed-precondition': 400, 'unauthenticated': 401,
@@ -45,6 +45,7 @@ export default {
     }
   },
   async scheduled(event, env) {
+    await finishTrading(env.DB, event.scheduledTime);
     await publishReports(env.DB, businessDate(event.scheduledTime - 86_400_000));
     await env.DB.prepare('DELETE FROM pin_attempts WHERE window < ?')
       .bind(Math.floor(event.scheduledTime / 300_000) - 288).run();

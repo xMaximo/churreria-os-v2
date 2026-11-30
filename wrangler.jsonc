@@ -11,5 +11,5 @@
   "d1_databases": [
     { "binding": "DB", "database_id": "00000000-0000-0000-0000-000000000001", "database_name": "churreria-os-v2" }
   ],
-  "triggers": { "crons": ["20 6 * * *"] }
+  "triggers": { "crons": ["0 6 * * *"] }
 }

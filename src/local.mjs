@@ -86,6 +86,24 @@ export function clearIntent(shiftId) {
     await value(meta.put(current, KEY));
   });
 }
+export function archivedRegisters() {
+  return readWrite('readonly', meta => value(meta.getAll(IDBKeyRange.bound('reconcile/', 'reconcile0', false, true))));
+}
+export function acceptRemoteClose(closed) {
+  return write(async meta => {
+    const current = await value(meta.get(KEY));
+    const shift = current.shift;
+    if (shift?.id !== closed.id) return;
+    // Preserve the old register and its outstanding events for reconciliation.
+    if (shift.nextSeq > shift.acknowledged + 1 || current.draft)
+      await value(meta.put({ shift, draft: current.draft, closed }, 'reconcile/' + shift.id));
+    current.shift = null;
+    current.draft = null;
+    current.lastClose = closed;
+    current.revision++;
+    await value(meta.put(current, KEY));
+  });
+}
 export function resumeShift(uid, shift) {
   return write(async meta => {
     const current = await value(meta.get(KEY));
@@ -93,7 +111,7 @@ export function resumeShift(uid, shift) {
     if (current.lastClose?.id === shift.id && shift.status === 'closed') return;
     requireValue(shift.uid === uid && shift.installationId === current.installationId, 'Turno vinculado a otro dispositivo.');
     requireValue(!current.shift && (!current.intent || current.intent.shiftId === shift.id), 'Hay otro turno en este dispositivo.');
-    requireValue(shift.nextSeq === 1 && shift.status === 'open', 'Hay operaciones en el servidor. Contactá a administración para conciliar este turno.');
+    requireValue(shift.nextSeq === 1 && shift.status !== 'closed', 'Hay operaciones en el servidor. Contactá a administración para conciliar este turno.');
     current.shift = { ...shift, acknowledged: 0, pendingClose: false, error: null };
     current.draft = null;
     current.intent = null;
@@ -114,7 +132,11 @@ function writableShift(current, uid) {
 export function updateDraft(uid, revision, lines) {
   return write(async meta => {
     const current = await value(meta.get(KEY));
-    writableShift(current, uid);
+    const shift = writableShift(current, uid);
+    if (lines.length) {
+      requireValue(!shift.cutoff || Date.now() < shift.cutoff, 'Jornada finalizada. Pasá a Caja para el arqueo.');
+      requireValue(shift.slot !== 'mañana' || Date.now() < shift.handover || current.draft, 'Son las 16:00. Entregá la caja al turno tarde.');
+    }
     requireValue(revision === current.revision, 'El pedido cambió en otra pestaña. Revisalo y volvé a intentar.');
     current.draft = lines.length ? { id: current.draft?.id ?? crypto.randomUUID(), lines } : null;
     current.revision++;
@@ -126,6 +148,7 @@ export function queue(uid, payload) {
     const current = await value(meta.get(KEY));
     const shift = writableShift(current, uid);
     const { kind } = payload;
+    requireValue(kind === 'close' || !shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
     if (payload.expectedSeq !== undefined) {
       requireValue(payload.expectedSeq === shift.nextSeq, 'El turno cambió en otra pestaña. Revisá los importes y volvé a abrir la operación.');
     }

@@ -80,7 +80,7 @@ export async function connect() {
       if (auth.currentUser) await signOut(auth);
       else notify(null);
     },
-    context: call('sessionContext'), open: call('startShift'), checkSale: call('checkSale'), post: call('postOperation'), admin: call('adminConsole')
+    context: call('sessionContext'), open: call('startShift'), checkSale: call('checkSale'), checkRefund: call('checkRefund'), post: call('postOperation'), admin: call('adminConsole')
   };
 }
 export function transient(error) {

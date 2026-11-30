@@ -1,4 +1,4 @@
-import { METHODS } from '../shared/domain.mjs';
+import { expectedCash, METHODS } from '../shared/domain.mjs';
 import { actionName, brl, categories, closingDetails, dayLabel, esc, eventsTable, header,
   hour, moneyInput, numberInput, option, panelEmpty, paymentName, salesDetail } from './view.mjs';
 
@@ -11,7 +11,7 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
   if (error) return title + `<div class="notice failure">${esc(error)} <button data-action="refresh-admin" class="quiet">Volver a intentar</button></div>`;
   if (!data) return title + '<p class="notice">Cargando datos de los locales…</p>';
   if (tab === 'audit') {
-    return title + `<section class="card section"><h2>Cambios administrativos</h2>
+    return title + `<section class="card section"><h2>Cambios administrativos</h2><button class="secondary" data-action="backup-relevo">Exportar operaciones locales pendientes de un relevo</button>
       ${!audit ? '<p>Cargando cambios…</p>' : audit.length ? `<ul class="list">${audit.map(row => `<li><div><strong>${actionName[row.action] ?? esc(row.action)}</strong><small>${esc(row.data.name ?? row.data.storeId ?? data.users.find(u => u.uid === row.data.targetUid)?.name ?? 'Cambio de acceso')}</small></div><small>${dayLabel(new Date(row.at).toISOString().slice(0, 10))} · ${hour(row.at)}</small></li>`).join('')}</ul>` :
         panelEmpty('Sin cambios', 'Los próximos cambios administrativos aparecerán aquí.')}</section>`;
   }
@@ -42,21 +42,29 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
   const days = data.stores.map(store => store.day);
   const total = days.reduce((sum, day) => sum + net(day), 0);
   const sold = days.reduce((sum, day) => sum + day.totals.sold - day.totals.refunds, 0);
-  const open = days.reduce((sum, day) => sum + day.opened - day.closed, 0);
+  const open = data.stores.reduce((sum, store) => sum + store.day.opened - store.day.closed - store.schedule.filter(s => s.status === 'Arqueo pendiente').length, 0);
   const max = Math.max(1, ...days.map(net));
   return title + `<div class="stats">${[['Ventas netas', brl(total)], ['Pedidos válidos', sold], ['Turnos abiertos en la fecha', open]].map(([label, value]) =>
     `<div class="card stat"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
     <section class="card section"><div class="card-heading"><div><h2>Resultados por local</h2><p>${dayLabel(date)}</p></div>
     <div class="button-row"><button class="secondary" data-action="refresh-admin">Actualizar</button><button class="secondary" data-action="export-report">Exportar CSV</button></div></div>
     <div class="table-wrap"><table class="report-table"><thead><tr><th scope="col">Local</th><th scope="col">Churros vendidos</th><th scope="col">Ventas netas</th><th scope="col">Turnos</th><th scope="col">Informe</th></tr></thead><tbody>
-    ${data.stores.map(({ id, name, day, sales }) => `<tr><td><button class="text-link" data-action="admin-shifts" data-id="${esc(id)}">${esc(name)}</button></td><td>${sales.churros}</td>
+    ${data.stores.map(({ id, name, day, sales, schedule }) => `<tr><td><button class="text-link" data-action="admin-shifts" data-id="${esc(id)}">${esc(name)}</button>
+      ${['mañana', 'tarde'].map(slot => { const s = schedule.find(row => row.slot === slot);
+        return `<small>Turno ${slot} · ${s ? esc(s.operator) + ' · ' + s.status + (s.discrepancy ? ' · Revisar relevo' : '') : 'Sin apertura programada registrada'}</small>`; }).join('')}</td><td>${sales.churros}</td>
       <td><strong>${brl(net(day))}</strong><progress value="${Math.max(0, net(day))}" max="${max}" aria-label="Ventas netas de ${esc(name)}"></progress></td>
       <td>${day.closed}/${day.opened} cerrados</td><td><span class="badge ${day.publishedAt && day.opened === day.closed ? 'green' : 'neutral'}">${!day.publishedAt ? 'En cálculo' : day.opened > day.closed ? 'Publicado · turno abierto' : 'Publicado'}</span></td></tr>`).join('')}
     </tbody></table></div>
     ${data.stores.map(store => `<details><summary>Detalle de ventas de ${esc(store.name)}</summary>${salesDetail(store.sales)}</details>`).join('')}</section>
     ${detail ? `<section class="card section" id="admin-detail"><h2>Turnos de ${esc(detail.name)}</h2>
-      ${!detail.rows ? '<p>Cargando turnos…</p>' : detail.rows.length ? `<ul class="list">${detail.rows.map(shift => `<li><div><strong>${esc(shift.terminalName)} · ${esc(shift.operator)}</strong>
-      <small>${hour(shift.openedAt)} · ${shift.status === 'closed' ? 'Cerrado' : 'Abierto'} · ${brl(shift.totals.gross - shift.totals.voided)}</small></div>
+      ${!detail.rows ? '<p>Cargando turnos…</p>' : detail.rows.length ? `<ul class="list">${detail.rows.map(shift => `<li><div><strong>Turno ${esc(shift.slot ?? shift.terminalName)} · ${esc(shift.operator)}</strong>
+      <small>${hour(shift.openedAt)} – ${shift.closedAt ? hour(shift.closedAt) : shift.cutoff <= Date.now() ? '03:00 · Arqueo pendiente' : 'Abierto'} · Ventas ${brl(net(shift))} · ${shift.sales.churros} churros</small>
+      <small>Recibido ${brl(shift.openingCash)} · Esperado ${brl(expectedCash(shift))}</small>
+      ${shift.closing ? closingDetails(shift.closing) : ''}
+      ${shift.receivedFrom ? `<small>${esc(shift.receivedFrom.operator)} entregó ${brl(shift.receivedFrom.countedCash)} · Diferencia de relevo ${brl(shift.openingCash - shift.receivedFrom.countedCash)}</small>` : ''}
+      ${shift.intervention ? `<small>Cierre por ${esc(shift.intervention.name)} · ${esc(shift.intervention.reason)}</small>` : ''}
+      <details><summary>Ventas y rellenos del turno</summary>${salesDetail(shift.sales)}</details>
+      ${shift.status !== 'closed' ? `<button class="secondary" data-action="handover-close" data-id="${esc(shift.id)}" data-store="${esc(shift.storeId)}">Cerrar por relevo</button>` : ''}</div>
       <button class="secondary" data-action="admin-events" data-id="${esc(shift.id)}" data-store="${esc(shift.storeId)}">Ver operaciones</button></li>`).join('')}</ul>` : panelEmpty('Sin turnos en esta fecha', 'Seleccioná otro local u otra fecha.')}
       ${events ? `<h3>${esc(events.shift?.terminalName)} · Operaciones</h3>
         ${events.shift?.closing ? closingDetails(events.shift.closing) : ''}
