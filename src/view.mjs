@@ -26,7 +26,7 @@ export function parseMoney(input, optional = false) {
   return Number(whole) * 100 + Number(cents.padEnd(2, '0'));
 }
 export function brand() {
-  return '<div class="brand"><img src="/icon-192.png" width="46" height="46" alt=""><div><strong>Churrería</strong><span>OS 2.0</span></div></div>';
+  return '<div class="brand"><img src="/icon-192.png" width="46" height="46" alt=""><div><strong>Pereyra CO</strong></div></div>';
 }
 export function panelEmpty(title, text) {
   return `<div class="empty"><span class="empty-icon" aria-hidden="true">◇</span><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`;
@@ -55,7 +55,7 @@ export function shell({ nav, user, store, view, content, sync }) {
   return `<div class="layout"><aside class="sidebar">${brand()}
     <nav aria-label="Principal">${nav.map(([id, name]) => `<button data-action="navigate" data-id="${id}"${view === id ? ' aria-current="page"' : ''}><span aria-hidden="true">${symbol[id] ?? '▣'}</span>${name}</button>`).join('')}</nav>
     <div class="sidebar-footer"><span aria-hidden="true">${esc((user.name || 'O').slice(0, 1).toUpperCase())}</span><div><strong>${esc(user.name)}</strong><small>${user.role === 'admin' ? 'Administración' : 'Operación de caja'}</small></div></div>
-    </aside><div class="workspace"><header class="topbar"><div class="where"><strong>${esc(store?.storeName ?? 'Churrería OS')}</strong><span>${esc(store?.terminalName ?? dayLabel(businessDate()))}</span></div><div class="top-actions"><span id="sync-state">${sync}</span><button type="button" class="quiet sign-out" data-action="logout">Salir</button></div></header>
+    </aside><div class="workspace"><header class="topbar"><div class="where"><strong>${esc(store?.storeName ?? 'Pereyra CO')}</strong><span>${esc(store?.terminalName ?? dayLabel(businessDate()))}</span></div><div class="top-actions"><span id="sync-state">${sync}</span><button type="button" class="quiet sign-out" data-action="logout">Salir</button></div></header>
     <main class="page">${content}</main></div></div>`;
 }
 export function status(shift, online, opening, sending) {

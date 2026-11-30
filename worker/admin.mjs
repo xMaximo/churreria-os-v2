@@ -2,6 +2,7 @@ import { dateId, identifier, label, requireValue, validateProduct, whole } from 
 import { dateKey, emptyDay, profile, profileKey, record, shiftKey, shopKey, terminalKey } from './ledger.mjs';
 import { atomic, get, list, rows } from './storage.mjs';
 import { summarizeSales } from '../shared/sales-summary.mjs';
+import { writeExpense, expenseReport } from './expenses.mjs';
 
 async function dailySales(db, storeId, date, shiftId = null) {
   const { results } = await db.prepare(`SELECT item.value AS line, product.value AS product, SUM(json_extract(item.value,'$.quantity')) AS quantity
@@ -30,6 +31,8 @@ function audit(tx, uid, action, data) {
 
 export async function manage(db, uid, data) {
   await admin(key => get(db, key), uid);
+  if (data.action === 'expense-report') return expenseReport(db, data);
+  if (['save-expense','void-expense'].includes(data.action)) return writeExpense(db, uid, data);
   if (data.action === 'overview') {
     const date = dateId(data.date);
     const [shops, users] = await Promise.all([list(db, 'store'), list(db, 'user')]);

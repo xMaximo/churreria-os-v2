@@ -1,5 +1,6 @@
 import './style.css';
 import * as local from './local.mjs';
+import { categories as expenseCategories, expenseUnits } from '../shared/expenses.mjs';
 import { summarizeSales } from '../shared/sales-summary.mjs';
 import { connect, errorText, transient } from './firebase.mjs';
 import { shiftSchedule, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
@@ -57,7 +58,8 @@ document.body.append(dialog, toast);
 let api, user, session, register, loadingError, modal, lastSale, notifyTimer;
 let view = 'sale', category = 'all', query = '', storeId, checkoutId, payment = 'pix', split = {}, tendered = '';
 let localRows = [], historyLimit = 50, busy = false, syncing = false, retryAt = 0, failures = 0, opening = false, openingRetryAt = 0;
-const admin = { date: shiftSchedule().date, tab: 'overview', data: null, request: 0 };
+const admin = { date: shiftSchedule().date, tab: 'overview', data: null, request: 0,
+  finance: { from: '2026-12-01', to: '2027-04-30', unit: '', report: null } };
 function shiftNotice(active) {
   if (active?.cutoff <= Date.now()) return 'Jornada finalizada a las 03:00. Entrá en Caja para completar el arqueo.';
   if (active?.slot === 'mañana' && active.handover <= Date.now()) return 'Hora del relevo. Terminá el pedido en curso y entregá el efectivo desde Caja.';
@@ -279,10 +281,12 @@ async function loadAdmin() {
   const { date, tab } = admin;
   admin.error = null;
   try {
-    const [data, audit] = await Promise.all([api.admin({ action: 'overview', date }),
-      tab === 'audit' ? api.admin({ action: 'audit' }) : Promise.resolve(admin.audit)]);
+    const [data, audit, report] = await Promise.all([api.admin({ action: 'overview', date }),
+      tab === 'audit' ? api.admin({ action: 'audit' }) : Promise.resolve(admin.audit),
+      tab === 'finance' ? api.admin({ action: 'expense-report', from: admin.finance.from, to: admin.finance.to }) : null]);
     if (version !== admin.request) return;
     Object.assign(admin, { data, audit });
+    if (tab === 'finance') admin.finance.report = report;
   } catch (error) {
     if (version !== admin.request) return;
     admin.error = errorText(error);
@@ -436,7 +440,30 @@ const clicks = {
       installationId: active.installationId, storeId: active.storeId, shiftId: active.id, uid: active.uid,
       acknowledged: active.acknowledged, events: rows.reverse().map(row => row.raw) }, null, 2));
   },
-  'admin-tab': async ({ id }) => { admin.tab = id; draw(); if (id === 'audit' || !admin.data) await loadAdmin(); },
+  'admin-tab': async ({ id }) => { admin.tab = id; draw(); if (['finance','audit'].includes(id) || !admin.data) await loadAdmin(); },
+  'new-expense': () => {
+    const id = crypto.randomUUID();
+    const units = expenseUnits(admin.data.stores);
+    modalForm('Registrar gasto', `<label>Fecha del gasto<input type="date" name="date" value="${shiftSchedule().date}" required></label>
+      <label>Puesto<select name="unit" required>${option('', 'Seleccioná un puesto o gastos compartidos')}${Object.entries(units).map(([id,name]) => option(id,name,id === admin.finance.unit)).join('')}</select></label>
+      <label>Categoría<select name="category" required>${option('', 'Seleccioná')}${expenseCategories.map(c => option(c,c)).join('')}</select></label>
+      <label>Concepto<input name="description" maxlength="120" required></label>` + moneyInput('amount','Importe en reales') +
+      '<p>Si pagaste con efectivo de la caja, registrá también el retiro en el turno que entregó el dinero.</p>', 'Guardar gasto', async data => {
+        const date = data.get('date'), unit = data.get('unit');
+        await api.admin({ action: 'save-expense', id, unit, date, category: data.get('category'), description: data.get('description'), amount: parseMoney(data.get('amount')) });
+        closeModal();
+        if (date < admin.finance.from) admin.finance.from = date;
+        if (date > admin.finance.to) admin.finance.to = date;
+        if (admin.finance.unit && admin.finance.unit !== unit) admin.finance.unit = unit;
+        await loadAdmin();
+        message('Gasto registrado.');
+      });
+  },
+  'void-expense': ({ id }) => {
+    const expense = admin.finance.report.expenses.find(e => e.id === id);
+    modalForm('Anular gasto', `<p>${esc(expense.description)} · ${brl(expense.amount)}</p>` + reasonField(), 'Anular gasto',
+      data => mutate({ action: 'void-expense', id, reason: data.get('reason') }));
+  },
   'refresh-admin': async () => { admin.detail = null; admin.events = null; await loadAdmin(); },
   'select-admin-store': ({ id }) => { admin.storeId = id; draw(); },
   'edit-employee': ({ id }) => {
@@ -538,6 +565,12 @@ async function loadEvents(selected) {
 }
 
 const forms = {
+  'expense-filter': async data => {
+    const from = data.get('from'), to = data.get('to');
+    requireValue(from <= to, 'Revisá el orden de las fechas.');
+    Object.assign(admin.finance, { from, to, unit: data.get('unit'), report: null });
+    await loadAdmin();
+  },
   login: async data => { await api.login(data.get('email').trim(), data.get('password')); },
   'login-pin': async data => { await api.loginPin(data.get('pin')); },
   open: async data => {
@@ -654,6 +687,7 @@ async function init() {
       if (previousUid !== account?.uid) {
         salesLog.request++;
         salesLog.rows = [];
+        admin.finance.report = null;
         session = null;
         loadingError = null;
         view = 'sale';

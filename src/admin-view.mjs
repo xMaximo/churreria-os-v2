@@ -2,14 +2,17 @@ import { expectedCash, METHODS } from '../shared/domain.mjs';
 import { actionName, brl, categories, closingDetails, dayLabel, esc, eventsTable, header,
   hour, moneyInput, numberInput, option, panelEmpty, paymentName, salesDetail } from './view.mjs';
 
-const tabs = { overview: 'Resumen', stores: 'Locales y catálogos', users: 'Equipo', audit: 'Auditoría' };
+import { expensesPage } from './expenses-view.mjs';
+
+const tabs = { overview: 'Resumen', finance: 'Gastos y temporada', stores: 'Locales y catálogos', users: 'Equipo', audit: 'Auditoría' };
 const net = row => row.totals.gross - row.totals.voided;
-export function adminPage({ date, tab, data, error, audit, detail, events, storeId }) {
+export function adminPage({ date, tab, data, error, audit, detail, events, storeId, finance }) {
   const nav = `<div class="chips admin-tabs">${Object.entries(tabs).map(([id, text]) => `<button class="chip${tab === id ? ' selected' : ''}" aria-pressed="${tab === id}" data-action="admin-tab" data-id="${id}">${text}</button>`).join('')}</div>`;
   const datePicker = `<label class="date-picker">Fecha del informe<input id="report-date" type="date" value="${esc(date)}" required></label>`;
-  const title = header('Panel de administración', 'Consultá las cajas, ventas y accesos de Cachoeira e Ingleses.', datePicker) + nav;
+  const title = header('Administración de Pereyra CO', 'Ventas, gastos y cajas de tus puestos.', tab === 'finance' ? '' : datePicker) + nav;
   if (error) return title + `<div class="notice failure">${esc(error)} <button data-action="refresh-admin" class="quiet">Volver a intentar</button></div>`;
   if (!data) return title + '<p class="notice">Cargando datos de los locales…</p>';
+  if (tab === 'finance') return title + expensesPage(data.stores, finance);
   if (tab === 'audit') {
     return title + `<section class="card section"><h2>Cambios administrativos</h2><button class="secondary" data-action="backup-relevo">Exportar operaciones locales pendientes de un relevo</button>
       ${!audit ? '<p>Cargando cambios…</p>' : audit.length ? `<ul class="list">${audit.map(row => `<li><div><strong>${actionName[row.action] ?? esc(row.action)}</strong><small>${esc(row.data.name ?? row.data.storeId ?? data.users.find(u => u.uid === row.data.targetUid)?.name ?? 'Cambio de acceso')}</small></div><small>${dayLabel(new Date(row.at).toISOString().slice(0, 10))} · ${hour(row.at)}</small></li>`).join('')}</ul>` :

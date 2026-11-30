@@ -139,6 +139,23 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   assert.equal(shifts[1].closedBy, 'admin');
   assert.equal(shifts[1].totals.cashOut, 10);
   assert.equal(shifts[0].totals.cashOut, 0);
+  const spend = { action: 'save-expense', id: crypto.randomUUID(), unit: 'ingleses', date: opened.date,
+    description: 'Harina', category: 'Mercadería e insumos', amount: 750 };
+  const range = { action: 'expense-report', from: opened.date, to: opened.date };
+  await assert.rejects(manage(DB, uid, spend), { code: 'permission-denied' });
+  await assert.rejects(manage(DB, uid, range), { code: 'permission-denied' });
+  await manage(DB, 'admin', spend);
+  await manage(DB, 'admin', spend);
+  const common = { ...spend, unit: 'general', id: crypto.randomUUID(), amount: 200 };
+  await manage(DB, 'admin', common);
+  const finance = await manage(DB, 'admin', range);
+  assert.equal(finance.expenses.length, 2);
+  assert.equal(finance.sales.find(r => r.unit === 'ingleses').sales, 2350);
+  assert.equal(finance.refunds.find(r => r.unit === 'ingleses').amount, 10);
+  assert.equal(finance.expenses.reduce((sum,e) => sum + e.amount,0), 950);
+  await manage(DB, 'admin', { action: 'void-expense', id: common.id, reason: 'Carga duplicada' });
+  assert.equal((await manage(DB, 'admin', range)).expenses.find(e => e.id === common.id).voided.reason, 'Carga duplicada');
+  assert.equal((await manage(DB, 'admin', { ...range, from:'2026-12-01', to:'2027-04-30' })).expenses.length, 0);
   await assert.rejects(openShift(DB, uid, { ...ids, shiftId: crypto.randomUUID() }), /08:00/);
   await saveEmployee(env, 'admin', 'Bearer admin-token', { ...employee, active: false, pin: '' });
   await assert.rejects(verifyPinSession(env, session.token.slice(4)), { code: 'unauthenticated' });
