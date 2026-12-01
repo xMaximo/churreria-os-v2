@@ -82,9 +82,9 @@ export function openingPage(stores, storeId, lastClose, intent, occupied, loadEr
           <input type="hidden" name="storeId" value="${esc(selected.id)}"><input type="hidden" name="terminalId" value="${esc(assigned.id)}">` : `
         <label>Local<select id="open-store" name="storeId" aria-label="Local">${stores.map(store => option(store.id, store.name, store.id === selected.id)).join('')}</select></label>
         <label>Caja<select name="terminalId" aria-label="Caja" required>${selected.terminals.length ? selected.terminals.map(t => option(t.id, t.name)).join('') : option('', 'No hay cajas disponibles en este dispositivo')}</select></label>`}
-        <p>${shiftSchedule().slot ? 'Turno ' + shiftSchedule().slot + ' · Contá el efectivo que recibís antes de abrir.' : 'Caja cerrada hasta las 08:00.'}</p>
+        <p>${selected.flexible ? 'Horario libre · Contá el efectivo que recibís antes de abrir.' : shiftSchedule().slot ? 'Turno ' + shiftSchedule().slot + ' · Contá el efectivo que recibís antes de abrir.' : 'Caja cerrada hasta las 08:00.'}</p>
         ${moneyInput('openingCash', 'Efectivo recibido y contado')}
-        <button type="submit" class="primary"${selected.terminals.length && shiftSchedule().slot ? '' : ' disabled'}>Confirmar efectivo y abrir turno</button>
+        <button type="submit" class="primary"${selected.terminals.length && (selected.flexible || shiftSchedule().slot) ? '' : ' disabled'}>Confirmar efectivo y abrir turno</button>
       </form>`}
     </section>`;
 }

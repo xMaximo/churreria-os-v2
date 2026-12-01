@@ -61,8 +61,9 @@ let localRows = [], historyLimit = 50, busy = false, syncing = false, retryAt = 
 const admin = { date: shiftSchedule().date, tab: 'overview', data: null, request: 0,
   finance: { from: '2026-12-01', to: '2027-04-30', unit: '', report: null } };
 function shiftNotice(active) {
+  if (active?.flexible) return '';
   if (active?.cutoff <= Date.now()) return 'Jornada finalizada a las 03:00. Entrá en Caja para completar el arqueo.';
-  if (active?.slot === 'mañana' && active.handover <= Date.now()) return 'Hora del relevo. Terminá el pedido en curso y entregá el efectivo desde Caja.';
+  if (['mañana','libre'].includes(active?.slot) && active.handover <= Date.now()) return 'Hora del relevo. Terminá el pedido en curso y entregá el efectivo desde Caja.';
   return '';
 }
 
@@ -153,15 +154,20 @@ async function refresh() {
     if (navigator.onLine) await context();
   }
 }
-async function context() {
+async function context(onlySchedule = false) {
   if (!user || !navigator.onLine) return;
   const uid = user.uid;
   try {
     const loaded = await api.context({ installationId: register.installationId, localShiftId: register.shift?.id, localStoreId: register.shift?.storeId });
     if (user?.uid !== uid) return;
+    if (onlySchedule && (!loaded.active || loaded.active.id !== register.shift?.id || !!loaded.active.flexible === !!register.shift.flexible)) return;
     session = loaded;
     if (loaded.closed && loaded.closed.id === register.shift?.id) { await local.acceptRemoteClose(loaded.closed); register = await local.state(); }
     loadingError = null;
+    if (loaded.active && register.shift?.id === loaded.active.id && !!register.shift.flexible !== !!loaded.active.flexible) {
+      await local.syncSchedule(uid, loaded.active.id, !!loaded.active.flexible);
+      register = await local.state();
+    }
     if (loaded.active && !register.shift && !register.intent) await local.resumeShift(uid, loaded.active);
   } catch (error) {
     if (user?.uid === uid && uid.startsWith('employee-') && error.code === 'api/unauthenticated') {
@@ -405,6 +411,14 @@ const clicks = {
       closeModal();
     });
   },
+  'adjust-stock': ({ store }) => {
+    const item = currentStore(store);
+    const receiptId = crypto.randomUUID();
+    modalForm('Editar stock · ' + item.name, '<p>Stock registrado: ' + item.rawStock + ' unidades.</p>' +
+      '<label>Operación<select name="mode"><option value="count">Corregir al total contado</option><option value="remove">Retirar unidades</option></select></label>' +
+      numberInput('amount','Cantidad', '', 1000000) + reasonField(), 'Guardar ajuste', data =>
+        mutate({ action: 'adjust-stock', storeId: store, receiptId, expected: item.rawStock, mode: data.get('mode'), amount: Number(data.get('amount')), reason: data.get('reason') }));
+  },
   'receive-stock': ({ store }) => {
     const receiptId = crypto.randomUUID();
     modalForm((store === 'choripan-playa' ? 'Agregar choripanes · ' : 'Agregar churros crudos · ') + currentStore(store).name,
@@ -634,6 +648,16 @@ document.addEventListener('input', event => {
   } else if (METHODS.includes(target.name)) split[target.name] = target.value;
 });
 document.addEventListener('change', event => {
+  if (event.target.hasAttribute('data-schedule-store')) {
+    const box = event.target;
+    const flexible = !box.checked;
+    box.disabled = true;
+    sideTask((async () => {
+      try { await mutate({ action: 'set-schedule', storeId: box.dataset.scheduleStore, flexible }); }
+      catch (error) { box.checked = flexible; throw error; }
+      finally { box.disabled = false; }
+    })());
+  }
   if (event.target.name === 'correct-method') document.querySelector('#correct-split').hidden = event.target.value !== 'split';
   if (event.target.id === 'history-store') { salesLog.storeId = event.target.value; sideTask(loadSales()); }
   if (event.target.id === 'history-date' && event.target.value) {
@@ -652,18 +676,23 @@ window.addEventListener('online', () => {
   retryAt = 0;
   drawBadge();
   if (register?.intent && user) sideTask(sendOpening());
-  if (!session || !shift()) sideTask(context());
+  sideTask(context());
   sideTask(flush());
 });
 window.addEventListener('offline', drawBadge);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { sideTask(refresh()); sideTask(flush()); }
+  if (document.visibilityState === 'visible') { sideTask(refresh()); sideTask(flush()); if (user) sideTask(context()); }
 });
 observe();
 function observe() {
   local.observeLocal(() => sideTask(refresh()));
   let clockState = '';
+  let nextScheduleRead = 0;
   setInterval(() => {
+    if (shift() && navigator.onLine && document.visibilityState === 'visible' && Date.now() >= nextScheduleRead) {
+      nextScheduleRead = Date.now() + 60_000;
+      sideTask(context(true));
+    }
     const next = shiftNotice(shift()) + (shiftSchedule().slot ?? '');
     if (next !== clockState) { clockState = next; if (user) draw(); }
     if (register?.intent?.uid === user?.uid && register?.intent && Date.now() >= openingRetryAt) {

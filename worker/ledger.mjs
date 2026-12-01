@@ -36,7 +36,7 @@ export async function context(db, uid, { installationId, localShiftId, localStor
   ]);
   const allowed = shops.filter(({ id, value }) => value.active && (user.role === 'admin' || user.stores.includes(id)));
   const stores = await Promise.all(allowed.map(async ({ id, value }) => ({
-    id, name: value.name,
+    id, name: value.name, flexible: !!value.flexible,
     terminals: (await list(db, 'terminal', id))
       .filter(({ value }) => value.active && (!value.installationId || value.installationId === installationId))
       .map(({ id, value }) => ({ id, name: value.name }))
@@ -66,7 +66,7 @@ export async function openShift(db, uid, input) {
   const shiftRow = shiftKey(storeId, shiftId);
   const deviceRow = deviceKey(installationId);
   const now = Date.now();
-  const { date, slot, handover, cutoff } = shiftSchedule(now);
+  const { date, slot: scheduledSlot, handover, cutoff } = shiftSchedule(now);
   const dayRow = dateKey(storeId, date);
   return atomic(db, async tx => {
     const user = await profile(tx.get, uid, storeId);
@@ -83,6 +83,8 @@ export async function openShift(db, uid, input) {
     requireValue(!terminal.installationId || terminal.installationId === installationId,
       'Caja vinculada a otro dispositivo.', 'failed-precondition');
     requireValue(Array.isArray(shop.catalog) && shop.catalog.length > 0, 'Cargá el catálogo antes de abrir el turno.', 'failed-precondition');
+    const flexible = !!shop.flexible;
+    const slot = scheduledSlot ?? (flexible ? 'libre' : null);
     requireValue(slot, 'La caja abre a las 08:00. La jornada anterior terminó a las 03:00.');
     const day = daily ?? emptyDay(date);
     const lastInSlot = day.slots?.[slot];
@@ -98,7 +100,7 @@ export async function openShift(db, uid, input) {
     }
     requireValue(!shop.activeShiftId, 'El turno anterior todavía está abierto.');
     const prior = shop.lastDelivery?.date === date ? shop.lastDelivery : null;
-    const shift = { slot, handover, cutoff, receivedFrom: prior,
+    const shift = { flexible, slot, handover, cutoff, receivedFrom: prior,
       id: shiftId, storeId, storeName: shop.name, terminalId, terminalName: terminal.name,
       date, uid, operator: user.name, installationId, status: 'open', openedAt: now,
       openingCash, catalog: shop.catalog, stock: shop.rawStock ?? 0, openingStock: shop.rawStock ?? 0,
@@ -121,7 +123,7 @@ export async function finishTrading(db, now) {
     const key = shiftKey(id, value.activeShiftId);
     await atomic(db, async tx => {
       const shift = await tx.get(key);
-      if (shift?.status === 'open' && shift.cutoff <= now)
+      if (shift?.status === 'open' && !shift.flexible && shift.cutoff <= now)
         tx.set(key, { ...shift, status: 'awaiting-count', tradingEndedAt: shift.cutoff });
     });
   }
@@ -132,7 +134,7 @@ export async function checkSale(db, uid, input) {
   const [shift, store] = await Promise.all([get(db, shiftKey(storeId, input.shiftId)), get(db, shopKey(storeId))]);
   requireValue(shift?.uid === uid && shift.status !== 'closed' && shift.installationId === input.installationId,
     'Turno no disponible en este dispositivo.', 'permission-denied');
-  requireValue(!shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
+  requireValue(shift.flexible || !shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
   requireValue(priceLines(input.lines, shift.catalog).stockUsed <= (store.rawStock ?? 0),
     storeId === 'choripan-playa' ? 'Faltan choripanes para este pedido.' : 'Faltan churros crudos para este pedido. Consultá a administración.');
   return { ok: true };
@@ -171,7 +173,7 @@ export async function record(db, uid, input, intervention = false) {
       return { id: event.id, seq: event.seq, recordedAt: existing.recordedAt };
     }
     requireValue(shift.status !== 'closed', 'El servidor ya cerró este turno.', 'failed-precondition');
-    requireValue(!shift.cutoff || event.kind === 'close' || event.capturedAt < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
+    requireValue(shift.flexible || !shift.cutoff || event.kind === 'close' || event.capturedAt < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
     requireValue(user.role === 'admin' || (event.kind !== 'stock' && !event.restock),
       'Solo administración puede modificar el inventario.', 'permission-denied');
     requireValue(shift.nextSeq === event.seq, 'Es necesario conciliar la secuencia del dispositivo.', 'failed-precondition');
@@ -201,7 +203,7 @@ export async function record(db, uid, input, intervention = false) {
     const shiftUpdate = { stock, totals, nextSeq: shift.nextSeq + 1, lastRecordedAt: now };
     const dayUpdate = { totals: addTotals(day.totals, delta) };
     if (closing) {
-      Object.assign(shiftUpdate, { status: 'closed', closing, closedAt: Math.min(now, shift.cutoff ?? now), countedAt: now,
+      Object.assign(shiftUpdate, { status: 'closed', closing, closedAt: shift.flexible ? now : Math.min(now, shift.cutoff ?? now), countedAt: now,
         closedBy: uid, intervention: intervention ? { name: user.name, reason: event.reason } : null });
       tx.set(shop, { ...store, activeShiftId: null, lastDelivery: { shiftId: shift.id, date: shift.date, operator: shift.operator, countedCash: closing.countedCash } });
       Object.assign(dayUpdate, {

@@ -40,12 +40,12 @@ export async function manage(db, uid, data) {
       const [day, terminals, sales] = await Promise.all([get(db, dateKey(id, date)), list(db, 'terminal', id), dailySales(db, id, date)]);
       const shifts = await Promise.all(Object.values(day?.slots ?? {}).map(shiftId => get(db, shiftKey(id, shiftId))));
       const schedule = shifts.filter(Boolean).map(s => ({
-        slot: s.slot, operator: s.operator, status: s.status === 'closed' ? 'Cerrado' : s.cutoff <= Date.now() ? 'Arqueo pendiente' : 'Abierto',
+        slot: s.flexible ? 'libre' : s.slot, operator: s.operator, status: s.status === 'closed' ? 'Cerrado' : !s.flexible && s.cutoff <= Date.now() ? 'Arqueo pendiente' : 'Abierto',
         discrepancy: !!s.receivedFrom && s.openingCash !== s.receivedFrom.countedCash
       }));
       return {
         schedule, id, name: value.name, active: value.active, catalog: value.catalog, catalogRevision: value.catalogRevision ?? 0,
-        rawStock: value.rawStock ?? 0, sales, day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
+        flexible: !!value.flexible, rawStock: value.rawStock ?? 0, sales, day: day ?? emptyDay(date), terminals: terminals.map(row => ({ id: row.id, ...row.value }))
       };
     }));
     return { stores, users: users.map(({ id, value: { pinDigest, syncRevision, syncUntil, ...user } }) =>
@@ -104,6 +104,49 @@ export async function manage(db, uid, data) {
   }
   const shop = shopKey(data.storeId);
   const storeId = shop[2];
+  if (data.action === 'set-schedule') {
+    requireValue(typeof data.flexible === 'boolean', 'Horario inválido.');
+    return atomic(db, async tx => {
+      await admin(tx.get, uid);
+      const store = await tx.get(shop);
+      requireValue(store?.active, 'Puesto no disponible.');
+      if (!!store.flexible === data.flexible) return { ok: true };
+      tx.set(shop, { ...store, flexible: data.flexible });
+      if (store.activeShiftId) {
+        const key = shiftKey(storeId, store.activeShiftId);
+        const shift = await tx.get(key);
+        if (shift?.status === 'open') tx.set(key, { ...shift, flexible: data.flexible });
+      }
+      audit(tx, uid, 'Horario de turnos', { storeId, flexible: data.flexible });
+      return { ok: true };
+    });
+  }
+  if (data.action === 'adjust-stock') {
+    const receipt = ['stock-adjustment', storeId, identifier(data.receiptId)];
+    const amount = whole(data.amount, 0, 1000000);
+    const reason = label(data.reason);
+    requireValue(['count','remove'].includes(data.mode), 'Tipo de ajuste inválido.');
+    requireValue(data.mode !== 'remove' || amount > 0, 'Ingresá las unidades a retirar.');
+    const expected = whole(data.expected, 0, Number.MAX_SAFE_INTEGER);
+    return atomic(db, async tx => {
+      await admin(tx.get, uid);
+      const [store, saved] = await tx.getAll(shop, receipt);
+      requireValue(store?.active, 'Puesto no disponible.');
+      if (saved) {
+        requireValue(saved.uid === uid && saved.mode === data.mode && saved.amount === amount && saved.reason === reason && saved.expected === expected, 'Ajuste ya registrado con otros datos.');
+        return { ok: true };
+      }
+      const before = store.rawStock ?? 0;
+      requireValue(data.mode !== 'count' || before === expected, 'El stock cambió. Actualizá Administración y volvé a contar.');
+      const balance = data.mode === 'count' ? amount : before - amount;
+      requireValue(balance >= 0, 'La baja supera el stock disponible.');
+      tx.set(shop, { ...store, rawStock: balance });
+      const adjustment = { uid, storeId, before, balance, amount, mode: data.mode, expected, reason, at: Date.now() };
+      tx.set(receipt, adjustment);
+      audit(tx, uid, 'Ajuste de stock', adjustment);
+      return { ok: true };
+    });
+  }
   if (data.action === 'receive-stock') {
     const quantity = whole(data.quantity, 1, 100_000);
     const receipt = ['stock-receipt', storeId, identifier(data.receiptId)];

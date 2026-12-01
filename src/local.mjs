@@ -104,6 +104,14 @@ export function acceptRemoteClose(closed) {
     await value(meta.put(current, KEY));
   });
 }
+export function syncSchedule(uid, id, flexible) {
+  return write(async meta => {
+    const current = await value(meta.get(KEY));
+    if (current.shift?.uid !== uid || current.shift.id !== id || !!current.shift.flexible === flexible) return;
+    current.shift.flexible = flexible;
+    await value(meta.put(current, KEY));
+  });
+}
 export function resumeShift(uid, shift) {
   return write(async meta => {
     const current = await value(meta.get(KEY));
@@ -134,8 +142,8 @@ export function updateDraft(uid, revision, lines) {
     const current = await value(meta.get(KEY));
     const shift = writableShift(current, uid);
     if (lines.length) {
-      requireValue(!shift.cutoff || Date.now() < shift.cutoff, 'Jornada finalizada. Pasá a Caja para el arqueo.');
-      requireValue(shift.slot !== 'mañana' || Date.now() < shift.handover || current.draft, 'Son las 16:00. Entregá la caja al turno tarde.');
+      requireValue(shift.flexible || !shift.cutoff || Date.now() < shift.cutoff, 'Jornada finalizada. Pasá a Caja para el arqueo.');
+      requireValue(shift.flexible || !['mañana','libre'].includes(shift.slot) || Date.now() < shift.handover || current.draft, 'Son las 16:00. Entregá la caja al turno tarde.');
     }
     requireValue(revision === current.revision, 'El pedido cambió en otra pestaña. Revisalo y volvé a intentar.');
     current.draft = lines.length ? { id: current.draft?.id ?? crypto.randomUUID(), lines } : null;
@@ -148,7 +156,7 @@ export function queue(uid, payload) {
     const current = await value(meta.get(KEY));
     const shift = writableShift(current, uid);
     const { kind } = payload;
-    requireValue(kind === 'close' || !shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
+    requireValue(kind === 'close' || shift.flexible || !shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
     if (payload.expectedSeq !== undefined) {
       requireValue(payload.expectedSeq === shift.nextSeq, 'El turno cambió en otra pestaña. Revisá los importes y volvé a abrir la operación.');
     }
