@@ -1,4 +1,4 @@
-import { businessDate, expectedCash, METHODS, shiftSchedule } from '../shared/domain.mjs';
+import { businessDate, METHODS, shiftSchedule } from '../shared/domain.mjs';
 
 export const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -137,14 +137,10 @@ export function cashPage(shift, summary) {
   const disabled = shift.pendingClose || shift.error ? ' disabled' : '';
   return header('Control de caja', `Turno de ${shift.operator} · ${dayLabel(shift.date)}`) +
     `<div class="stats">${[
-      ['Saldo esperado en efectivo', brl(expectedCash(shift))],
       ['Ventas netas', brl(shift.totals.gross - shift.totals.voided)], shift.storeId === 'choripan-playa' ? ['Choripanes vendidos', summary.choripanes ?? 0] : ['Churros vendidos', summary.churros]
     ].map(([title, value]) => `<div class="card stat"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
     <section class="card section"><h2>Detalle de ventas del turno</h2>${salesDetail(summary, shift.storeId)}${shift.storeId !== 'choripan-playa' ? `<p>Merma del turno: <strong>${shift.totals.waste ?? 0} churros</strong></p>` : ''}</section>
-    <section class="card section"><h2>Movimientos</h2><dl class="ledger">
-    ${[['Apertura', shift.openingCash], ...METHODS.map(method => [paymentName[method], shift.totals[method]]),
-      ['Ingresos de efectivo', shift.totals.cashIn], ['Retiros de efectivo', shift.totals.cashOut], ['Anulaciones', shift.totals.voided]]
-      .map(([title, value]) => `<div><dt>${title}</dt><dd>${brl(value)}</dd></div>`).join('')}</dl>
+    <section class="card section"><h2>Movimientos de efectivo</h2>
       <div class="button-row"><button class="secondary" data-action="cash-in"${disabled}>Registrar ingreso de efectivo</button><button class="secondary" data-action="cash-out"${disabled}>Registrar retiro de efectivo</button>
       </div>
     </section>

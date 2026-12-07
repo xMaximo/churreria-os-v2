@@ -48,8 +48,10 @@ async function exercise(browserType, device, store, terminal, offline) {
     }
     await page.getByRole('button', { name: 'Caja', exact: true }).click();
     await page.getByRole('button', { name: 'Contar y cerrar turno' }).click();
+    assert.equal(await page.getByText('Saldo esperado en efectivo').count(), 0);
     await page.getByLabel('Efectivo contado').fill('5,00');
     await page.getByRole('button', { name: 'Confirmar cierre' }).click();
+    await page.getByRole('button', { name: 'Aceptar' }).click();
     let lostReply = false;
     if (offline && browserType === chromium) {
       await page.route('**/postOperation', async route => {

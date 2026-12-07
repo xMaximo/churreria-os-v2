@@ -140,7 +140,8 @@ export function normalizeEvent(input, catalog) {
     case 'void':
       return { ...base, saleId: identifier(input.saleId), reason: label(input.reason), restock: input.restock === true };
     case 'close':
-      return { ...base, countedCash: whole(input.countedCash), reason: (input.reason ?? '') === '' ? '' : label(input.reason) };
+      return { ...base, countedCash: whole(input.countedCash), reason: (input.reason ?? '') === '' ? '' : label(input.reason),
+        ...(input.blind === true ? { blind: true } : {}) };
     default:
       throw new DomainError('Operación desconocida.');
   }
@@ -185,8 +186,8 @@ export function postEvent(shift, event, sale) {
     case 'close': {
       const expected = expectedCash(shift);
       const difference = event.countedCash - expected;
-      requireValue(!difference || event.reason, 'Indicá el motivo de la diferencia de caja.');
-      closing = { countedCash: event.countedCash, expected, difference, reason: event.reason };
+      requireValue(event.blind || !difference || event.reason, 'Indicá el motivo de la diferencia de caja.');
+      closing = { countedCash: event.countedCash, expected, difference, reason: event.reason, ...(event.blind ? { blind: true } : {}) };
       break;
     }
   }

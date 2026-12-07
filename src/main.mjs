@@ -3,7 +3,7 @@ import * as local from './local.mjs';
 import { categories as expenseCategories, expenseUnits } from '../shared/expenses.mjs';
 import { summarizeSales } from '../shared/sales-summary.mjs';
 import { connect, errorText, transient } from './firebase.mjs';
-import { shiftSchedule, expectedCash, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
+import { shiftSchedule, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
 import {
   actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
@@ -443,12 +443,28 @@ const clicks = {
   },
   'close': () => {
     const active = shift();
-    modalForm('Contar y cerrar turno', `<p>Saldo esperado en efectivo <strong>${brl(expectedCash(active))}</strong></p>` +
-      moneyInput('amount', 'Efectivo contado') + reasonField(false) + '<p>Si hay una diferencia, indicá el motivo. Esta acción cierra las ventas en este dispositivo.</p>',
+    const denominations = [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1];
+    const calculator = '<details><summary>Sumar billetes y monedas</summary>' +
+      denominations.map(cents => `<label>${brl(cents)}<input data-cash-value="${cents}" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="0"></label>`).join('') +
+      '<button type="button" class="secondary" data-action="apply-count">Usar suma como efectivo contado</button></details>';
+    modalForm('Cierre a ciegas de efectivo', '<p>Contá todo el efectivo del cajón, incluido el fondo inicial. Al confirmar, el conteo queda registrado y se muestra la diferencia.</p>' +
+      calculator + moneyInput('amount', 'Efectivo contado') + '<label>Observación opcional<textarea name="reason" maxlength="120"></textarea></label>',
     'Confirmar cierre', async data => {
-      await saveOperation({ kind: 'close', countedCash: parseMoney(data.get('amount')), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
-      closeModal();
+      requireValue(shift()?.id === active.id, 'El turno cambió. Revisá la caja.');
+      const event = await saveOperation({ kind: 'close', blind: true, countedCash: parseMoney(data.get('amount')), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
+      const difference = event.closing.difference;
+      const result = difference === 0 ? 'El efectivo cuadra.' : (difference < 0 ? 'Faltan ' : 'Sobran ') + brl(Math.abs(difference)) + '.';
+      modalForm('Conteo registrado', '<p>' + result + '</p>' + closingDetails(event.closing), 'Aceptar', closeModal);
     });
+  },
+  'apply-count': () => {
+    let cents = 0;
+    for (const input of dialog.querySelectorAll('[data-cash-value]')) {
+      if (!input.reportValidity()) return;
+      cents += Number(input.value) * Number(input.dataset.cashValue);
+    }
+    dialog.querySelector('[name="amount"]').value = decimal(cents);
+    dialog.querySelector('details').open = false;
   },
   'backup-relevo': async () => {
     requireValue(session?.user.role === 'admin', 'Acceso exclusivo de administración.');
