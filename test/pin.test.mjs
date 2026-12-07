@@ -183,11 +183,18 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   await manage(DB, 'admin', adjustment);
   const stock = (await overview()).stores.find(s => s.id === ids.storeId).rawStock;
   assert.equal(stock, 3);
+  const waste = { id: crypto.randomUUID(), seq: 1, capturedAt: now, kind: 'waste', quantity: 2, reason: 'Consumo del personal' };
+  const beforeWaste = (await context(DB, uid, manual)).active.totals;
+  await record(DB, uid, { ...manual, event: waste });
+  await record(DB, uid, { ...manual, event: waste });
+  const afterWaste = (await context(DB, uid, manual)).active.totals;
+  assert.deepEqual(afterWaste, { ...beforeWaste, waste: 2, stockUsed: beforeWaste.stockUsed + 2 });
+  assert.equal((await overview()).stores.find(s => s.id === ids.storeId).rawStock, 1);
   const count = { ...adjustment, mode: 'count', amount: 0, receiptId: crypto.randomUUID() };
   await assert.rejects(manage(DB, 'admin', count), /stock cambió/);
-  await manage(DB, 'admin', { ...count, expected: stock });
+  await manage(DB, 'admin', { ...count, expected: 1 });
   await assert.rejects(manage(DB, 'admin', { ...adjustment, receiptId: crypto.randomUUID() }), /supera/);
-  await record(DB, uid, { ...manual, event: { id: crypto.randomUUID(), seq: 1, capturedAt: now, kind: 'close', countedCash: 0 } });
+  await record(DB, uid, { ...manual, event: { id: crypto.randomUUID(), seq: 2, capturedAt: now, kind: 'close', countedCash: 0 } });
   await saveEmployee(env, 'admin', 'Bearer admin-token', { ...employee, active: false, pin: '' });
   await assert.rejects(verifyPinSession(env, session.token.slice(4)), { code: 'unauthenticated' });
   for (let attempt = 0; attempt < 12; attempt++) {

@@ -59,7 +59,7 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
       <td><strong>${brl(net(day))}</strong><progress value="${Math.max(0, net(day))}" max="${max}" aria-label="Ventas netas de ${esc(name)}"></progress></td>
       <td>${day.closed}/${day.opened} cerrados</td><td><span class="badge ${day.publishedAt && day.opened === day.closed ? 'green' : 'neutral'}">${!day.publishedAt ? 'En cálculo' : day.opened > day.closed ? 'Publicado · turno abierto' : 'Publicado'}</span></td></tr>`).join('')}
     </tbody></table></div>
-    ${data.stores.map(store => `<details><summary>Detalle de ventas de ${esc(store.name)}</summary>${salesDetail(store.sales, store.id)}</details>`).join('')}</section>
+    ${data.stores.map(store => `<details><summary>Detalle de ventas de ${esc(store.name)}</summary>${salesDetail(store.sales, store.id)}${store.id !== 'choripan-playa' ? `<p>Merma de la jornada: ${store.day.totals.waste ?? 0} churros</p>` : ''}</details>`).join('')}</section>
     ${detail ? `<section class="card section" id="admin-detail"><h2>Turnos de ${esc(detail.name)}</h2>
       ${!detail.rows ? '<p>Cargando turnos…</p>' : detail.rows.length ? `<ul class="list">${detail.rows.map(shift => `<li><div><strong>Turno ${esc(shift.flexible ? 'libre' : shift.slot ?? shift.terminalName)} · ${esc(shift.operator)}</strong>
       <small>${hour(shift.openedAt)} – ${shift.closedAt ? hour(shift.closedAt) : !shift.flexible && shift.cutoff <= Date.now() ? '03:00 · Arqueo pendiente' : 'Abierto'} · Ventas ${brl(net(shift))} · ${shift.storeId === 'choripan-playa' ? (shift.sales.choripanes ?? 0) + ' choripanes' : shift.sales.churros + ' churros'}</small>
@@ -67,7 +67,7 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
       ${shift.closing ? closingDetails(shift.closing) : ''}
       ${shift.receivedFrom ? `<small>${esc(shift.receivedFrom.operator)} entregó ${brl(shift.receivedFrom.countedCash)} · Diferencia de relevo ${brl(shift.openingCash - shift.receivedFrom.countedCash)}</small>` : ''}
       ${shift.intervention ? `<small>Cierre por ${esc(shift.intervention.name)} · ${esc(shift.intervention.reason)}</small>` : ''}
-      <details><summary>Ventas y rellenos del turno</summary>${salesDetail(shift.sales, shift.storeId)}</details>
+      <details><summary>Ventas y rellenos del turno</summary>${salesDetail(shift.sales, shift.storeId)}${shift.storeId !== 'choripan-playa' ? `<p>Merma del turno: ${shift.totals.waste ?? 0} churros</p>` : ''}</details>
       ${shift.status !== 'closed' ? `<button class="secondary" data-action="handover-close" data-id="${esc(shift.id)}" data-store="${esc(shift.storeId)}">Cerrar por relevo</button>` : ''}</div>
       <button class="secondary" data-action="admin-events" data-id="${esc(shift.id)}" data-store="${esc(shift.storeId)}">Ver operaciones</button></li>`).join('')}</ul>` : panelEmpty('Sin turnos en esta fecha', 'Seleccioná otro local u otra fecha.')}
       ${events ? `<h3>${esc(events.shift?.terminalName)} · Operaciones</h3>

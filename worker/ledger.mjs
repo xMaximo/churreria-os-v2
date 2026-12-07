@@ -135,7 +135,13 @@ export async function checkSale(db, uid, input) {
   requireValue(shift?.uid === uid && shift.status !== 'closed' && shift.installationId === input.installationId,
     'Turno no disponible en este dispositivo.', 'permission-denied');
   requireValue(shift.flexible || !shift.cutoff || Date.now() < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
-  requireValue(priceLines(input.lines, shift.catalog).stockUsed <= (store.rawStock ?? 0),
+  if (input.kind === 'waste') {
+    requireValue(storeId !== 'choripan-playa' && whole(input.quantity, 1, 100000) <= (store.rawStock ?? 0), 'La merma supera el stock disponible.');
+    return { ok: true };
+  }
+  const priced = priceLines(input.lines, shift.catalog);
+  requireValue(!priced.items.some(i => i.name.trim().toLowerCase() === 'merma'), 'Actualizá la caja y usá el botón Merma.');
+  requireValue(priced.stockUsed <= (store.rawStock ?? 0),
     storeId === 'choripan-playa' ? 'Faltan choripanes para este pedido.' : 'Faltan churros crudos para este pedido. Consultá a administración.');
   return { ok: true };
 }
@@ -172,6 +178,7 @@ export async function record(db, uid, input, intervention = false) {
       requireValue(existing.fingerprint === signature, 'Identificador ya usado con otros datos.', 'already-exists');
       return { id: event.id, seq: event.seq, recordedAt: existing.recordedAt };
     }
+    requireValue(event.kind !== 'sale' || !event.items.some(i => i.name.trim().toLowerCase() === 'merma'), 'Usá Merma para registrar esas unidades sin cobro.');
     requireValue(shift.status !== 'closed', 'El servidor ya cerró este turno.', 'failed-precondition');
     requireValue(shift.flexible || !shift.cutoff || event.kind === 'close' || event.capturedAt < shift.cutoff, 'La jornada terminó a las 03:00. Completá el arqueo.');
     requireValue(user.role === 'admin' || (event.kind !== 'stock' && !event.restock),

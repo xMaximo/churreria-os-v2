@@ -419,6 +419,22 @@ const clicks = {
       numberInput('amount','Cantidad', '', 1000000) + reasonField(), 'Guardar ajuste', data =>
         mutate({ action: 'adjust-stock', storeId: store, receiptId, expected: item.rawStock, mode: data.get('mode'), amount: Number(data.get('amount')), reason: data.get('reason') }));
   },
+  'waste': () => {
+    const active = shift();
+    modalForm('Registrar merma', '<p>Se descuentan churros del stock del puesto.</p>' +
+      '<label>Cantidad de churros<input type="number" name="quantity" min="1" max="100000" step="1" value="1" required></label>' +
+      '<label>Motivo<select name="reason" required><option value="">Seleccioná</option><option>Descarte</option><option>Consumo del personal</option></select></label>',
+      'Registrar merma', async data => {
+        requireValue(shift()?.id === active.id, 'El turno cambió. Revisá la caja.');
+        const quantity = Number(data.get('quantity'));
+        if (navigator.onLine) {
+          try { await api.checkSale({ kind: 'waste', quantity, storeId: active.storeId, shiftId: active.id, installationId: active.installationId }); }
+          catch (error) { if (!transient(error)) throw error; }
+        }
+        await saveOperation({ kind: 'waste', quantity, reason: data.get('reason'), expectedSeq: active.nextSeq });
+        closeModal();
+      });
+  },
   'receive-stock': ({ store }) => {
     const receiptId = crypto.randomUUID();
     modalForm((store === 'choripan-playa' ? 'Agregar choripanes · ' : 'Agregar churros crudos · ') + currentStore(store).name,
@@ -599,6 +615,7 @@ const forms = {
     const payments = payment === 'split' ? Object.fromEntries(METHODS.map(method => [method, parseMoney(split[method], true)]))
       : { [payment]: active.amount };
     if (payment === 'cash' && tendered.trim()) requireValue(parseMoney(tendered) >= active.amount, 'El efectivo recibido es menor que el total.');
+    requireValue(!active.items.some(i => i.name.trim().toLowerCase() === 'merma'), 'Quitá Merma del pedido y usá el botón Merma.');
     const draftId = draft().id;
     const revision = register.revision;
     if (navigator.onLine) {

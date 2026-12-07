@@ -55,10 +55,10 @@ export function dateId(value) {
   return value;
 }
 export function blankTotals() {
-  return { gross: 0, voided: 0, sold: 0, refunds: 0, stockUsed: 0, cashIn: 0, cashOut: 0, pix: 0, debit: 0, credit: 0, cash: 0 };
+  return { gross: 0, voided: 0, sold: 0, refunds: 0, waste: 0, stockUsed: 0, cashIn: 0, cashOut: 0, pix: 0, debit: 0, credit: 0, cash: 0 };
 }
 export function addTotals(base, delta) {
-  return Object.fromEntries(Object.keys(blankTotals()).map(key => [key, base[key] + (delta[key] ?? 0)]));
+  return Object.fromEntries(Object.keys(blankTotals()).map(key => [key, (base[key] ?? 0) + (delta[key] ?? 0)]));
 }
 export function expectedCash(shift) {
   return shift.openingCash + shift.totals.cash + shift.totals.cashIn - shift.totals.cashOut;
@@ -67,6 +67,7 @@ export function validateProduct(input) {
   requireValue(input && typeof input === 'object', 'Producto inválido.');
   const { id, name, price, units, category, options } = input;
   requireValue(['churros', 'promos', 'choripan', 'other'].includes(category), 'Categoría inválida.');
+  requireValue(name?.trim().toLowerCase() !== 'merma', 'Merma ya está disponible en la caja sin precio.');
   whole(units, 0, 100);
   whole(options, 0, 10);
   requireValue(options === 0 || (category === 'promos' && options === units), 'Elegí un sabor por cada churro de la promoción.');
@@ -119,6 +120,9 @@ export function normalizeEvent(input, catalog) {
     capturedAt: whole(input.capturedAt, 1, 4_102_444_800_000), kind: input.kind
   };
   switch (base.kind) {
+    case 'waste':
+      requireValue(['Descarte','Consumo del personal'].includes(input.reason), 'Elegí el motivo de la merma.');
+      return { ...base, quantity: whole(input.quantity, 1, 100000), reason: input.reason };
     case 'payment-change': return { ...base, ...correctionFields(input) };
     case 'sale': {
       const priced = priceLines(input.lines, catalog);
@@ -146,6 +150,14 @@ export function postEvent(shift, event, sale) {
   let delta = {};
   let closing = null;
   switch (event.kind) {
+    case 'waste':
+      requireValue(shift.storeId !== 'choripan-playa', 'Merma de churros no disponible en este puesto.');
+      if (stock !== null) {
+        requireValue(stock >= event.quantity, 'La merma supera el stock disponible.');
+        stock -= event.quantity;
+      }
+      delta = { waste: event.quantity, stockUsed: event.quantity };
+      break;
     case 'payment-change': delta = paymentDelta(sale, event); break;
     case 'sale':
       if (stock !== null) {

@@ -7,7 +7,7 @@ export const decimal = cents => (cents / 100).toFixed(2).replace('.', ',');
 export const dayLabel = day => day?.split('-').reverse().join('/') ?? '';
 export const hour = time => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(time);
 export const paymentName = { pix: 'Pix', debit: 'Débito', credit: 'Crédito', cash: 'Efectivo', split: 'Mixto' };
-export const actionName = { sale: 'Venta', void: 'Anulación', stock: 'Recuento de stock', 'cash-in': 'Ingreso de efectivo', 'cash-out': 'Retiro de efectivo', close: 'Cierre', 'receive-stock': 'Entrada de churros crudos', employee: 'Perfil de empleado', user: 'Acceso de usuario', store: 'Local', catalog: 'Catálogo', terminal: 'Caja' };
+export const actionName = { sale: 'Venta', waste: 'Merma', void: 'Anulación', stock: 'Recuento de stock', 'cash-in': 'Ingreso de efectivo', 'cash-out': 'Retiro de efectivo', close: 'Cierre', 'receive-stock': 'Entrada de churros crudos', employee: 'Perfil de empleado', user: 'Acceso de usuario', store: 'Local', catalog: 'Catálogo', terminal: 'Caja' };
 actionName['payment-change'] = 'Corrección de pago';
 export const categories = { all: 'Todos', churros: 'Churros', promos: 'Promociones', choripan: 'Choripanes', other: 'Otros' };
 export const symbol = { sale: '▦', cash: '▣', history: '◷', admin: '◫' };
@@ -89,7 +89,7 @@ export function openingPage(stores, storeId, lastClose, intent, occupied, loadEr
     </section>`;
 }
 export function salePage({ shift, draft, priced, payment, split, tendered, category, query, lastSale }) {
-  const products = shift.catalog.filter(product => (category === 'all' || product.category === category) &&
+  const products = shift.catalog.filter(product => product.name.trim().toLowerCase() !== 'merma' && (category === 'all' || product.category === category) &&
     product.name.toLocaleLowerCase('es-AR').includes(query.toLocaleLowerCase('es-AR')));
   const blocked = shift.pendingClose || !!shift.error;
   let change = 0;
@@ -102,6 +102,7 @@ export function salePage({ shift, draft, priced, payment, split, tendered, categ
     <div class="pos-grid"><section class="card catalog" aria-label="Catálogo">
       <div class="card-heading"><h2>Productos</h2><input type="search" id="product-search" aria-label="Buscar producto" placeholder="Buscar producto" value="${esc(query)}"></div>
       <div class="chips" aria-label="Categorías">${Object.entries(categories).filter(([id]) => shift.storeId === 'choripan-playa' ? !['churros','promos'].includes(id) : id !== 'choripan').map(([id, text]) => `<button type="button" class="chip${category === id ? ' selected' : ''}" data-action="category" data-id="${id}" aria-pressed="${category === id}">${text}</button>`).join('')}</div>
+      ${shift.storeId !== 'choripan-playa' ? `<button type="button" class="secondary" data-action="waste"${blocked ? ' disabled' : ''}>Merma</button>` : ''}
       <div class="products">${products.map(product => `<button type="button" class="product" data-action="add-product" data-id="${esc(product.id)}"${blocked ? ' disabled' : ''}>
         <span class="product-mark ${product.category}" aria-hidden="true">${product.category === 'promos' ? '✦' : product.category === 'other' ? '◇' : '≋'}</span>
         <span class="product-info"><strong>${esc(product.name)}</strong><small>${product.options ? `${product.options} sabores` : categories[product.category]}</small></span>
@@ -139,7 +140,7 @@ export function cashPage(shift, summary) {
       ['Saldo esperado en efectivo', brl(expectedCash(shift))],
       ['Ventas netas', brl(shift.totals.gross - shift.totals.voided)], shift.storeId === 'choripan-playa' ? ['Choripanes vendidos', summary.choripanes ?? 0] : ['Churros vendidos', summary.churros]
     ].map(([title, value]) => `<div class="card stat"><span>${title}</span><strong>${value}</strong></div>`).join('')}</div>
-    <section class="card section"><h2>Detalle de ventas del turno</h2>${salesDetail(summary, shift.storeId)}</section>
+    <section class="card section"><h2>Detalle de ventas del turno</h2>${salesDetail(summary, shift.storeId)}${shift.storeId !== 'choripan-playa' ? `<p>Merma del turno: <strong>${shift.totals.waste ?? 0} churros</strong></p>` : ''}</section>
     <section class="card section"><h2>Movimientos</h2><dl class="ledger">
     ${[['Apertura', shift.openingCash], ...METHODS.map(method => [paymentName[method], shift.totals[method]]),
       ['Ingresos de efectivo', shift.totals.cashIn], ['Retiros de efectivo', shift.totals.cashOut], ['Anulaciones', shift.totals.voided]]
@@ -160,7 +161,7 @@ export function eventsTable(rows, { allowVoid = false, local = false } = {}) {
       const event = local ? row.display : row;
       const synced = !!row.recordedAt;
       return `<tr><td><strong>#${String(event.seq).padStart(4, '0')}</strong><small>${hour(event.capturedAt)}</small></td>
-      <td><button class="text-link" data-action="event-detail" data-id="${esc(event.id)}">${actionName[event.kind]}</button>${event.reason ? `<small>${esc(event.reason)}</small>` : ''}</td>
+      <td><button class="text-link" data-action="event-detail" data-id="${esc(event.id)}">${actionName[event.kind]}${event.kind === 'waste' ? ' · ' + event.quantity + ' churros' : ''}</button>${event.reason ? `<small>${esc(event.reason)}</small>` : ''}</td>
       <td>${event.amount === undefined ? (event.kind === 'close' ? brl(event.countedCash) : '—') : brl(event.amount)}</td>
       <td><span class="badge ${event.voidedBy || !synced ? 'amber' : 'green'}">${event.voidedBy ? 'Anulada' : synced ? 'Sincronizada' : 'Pendiente'}</span>
       ${allowVoid && event.kind === 'sale' && !event.voidedBy ? `<button class="text-link" data-action="edit-payment" data-id="${esc(event.id)}">Corregir pago</button><button class="text-link" data-action="void" data-id="${esc(event.id)}">Anular</button>` : ''}</td></tr>`;
@@ -206,6 +207,7 @@ export function receipt(event, shift, synced) {
     ${!event.items && event.amount !== undefined ? `<p>${brl(event.amount)}</p>` : ''}
     ${(event.corrections ?? []).map(c => `<p><strong>Corrección de pago · ${esc(c.operator)}</strong><br>${paymentText(c.before)} → ${paymentText(c.after)}<br>${esc(c.reason)}</p>`).join('')}
     ${event.kind === 'void' ? `<p>${event.restock ? 'Stock devuelto' : 'Sin devolución al stock'}</p>` : ''}
+    ${event.kind === 'waste' ? `<p>Unidades de merma: ${event.quantity}</p>` : ''}
     ${event.closing ? closingDetails(event.closing) : event.reason ? `<p>${esc(event.reason)}</p>` : ''}
     <div class="button-row"><button type="button" class="secondary" data-action="print">Imprimir</button></div>`;
 }
