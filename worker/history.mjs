@@ -1,4 +1,4 @@
-import { addTotals, correctedSale, correctionFields, dateId, identifier, paymentDelta, requireValue, whole } from '../shared/domain.mjs';
+import { addTotals, correctedSale, correctionFields, dateId, identifier, paymentDelta, requireValue, TERMINAL_METHODS, whole } from '../shared/domain.mjs';
 import { dateKey, profile, shiftKey } from './ledger.mjs';
 import { atomic, get } from './storage.mjs';
 
@@ -57,6 +57,7 @@ export async function correctClosedPayment(db, uid, input) {
     const day = await tx.get(dayRow);
     const now = Date.now();
     const closing = { ...shift.closing, expected: shift.closing.expected + delta.cash, difference: shift.closing.difference - delta.cash };
+    if (closing.terminal) closing.terminalExpected = Object.fromEntries(TERMINAL_METHODS.map(m => [m, shift.totals[m] + delta[m]]));
     tx.set(saleRow, correctedSale(sale, { ...change, capturedAt: now }, user.name));
     tx.set(shiftRow, { ...shift, totals: addTotals(shift.totals, delta), closing });
     tx.set(dayRow, { ...day, totals: addTotals(day.totals, delta), expectedCash: day.expectedCash + delta.cash,

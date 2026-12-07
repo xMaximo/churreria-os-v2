@@ -1,5 +1,6 @@
 export const TIME_ZONE = 'America/Sao_Paulo';
 export const METHODS = ['pix', 'debit', 'credit', 'cash'];
+export const TERMINAL_METHODS = ['credit', 'debit', 'pix'];
 export const MAX_MONEY = 20_000_000;
 
 export const starterCatalog = [
@@ -141,7 +142,8 @@ export function normalizeEvent(input, catalog) {
       return { ...base, saleId: identifier(input.saleId), reason: label(input.reason), restock: input.restock === true };
     case 'close':
       return { ...base, countedCash: whole(input.countedCash), reason: (input.reason ?? '') === '' ? '' : label(input.reason),
-        ...(input.blind === true ? { blind: true } : {}) };
+        ...(input.blind === true ? { blind: true } : {}),
+        ...(input.terminal !== undefined ? { terminal: Object.fromEntries(TERMINAL_METHODS.map(m => [m, whole(input.terminal?.[m])])) } : {}) };
     default:
       throw new DomainError('Operación desconocida.');
   }
@@ -184,10 +186,15 @@ export function postEvent(shift, event, sale) {
       stock = event.count;
       break;
     case 'close': {
+      requireValue(!shift.terminalCountRequired || event.terminal, 'Ingresá crédito, débito y Pix del POSnet para cerrar.');
       const expected = expectedCash(shift);
       const difference = event.countedCash - expected;
       requireValue(event.blind || !difference || event.reason, 'Indicá el motivo de la diferencia de caja.');
       closing = { countedCash: event.countedCash, expected, difference, reason: event.reason, ...(event.blind ? { blind: true } : {}) };
+      if (event.terminal) {
+        closing.terminal = event.terminal;
+        closing.terminalExpected = Object.fromEntries(TERMINAL_METHODS.map(m => [m, shift.totals[m]]));
+      }
       break;
     }
   }

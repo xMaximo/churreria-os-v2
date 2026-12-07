@@ -6,6 +6,16 @@ import { reportCsv } from '../src/admin-view.mjs';
 
 const base = { id: 'test-sale', seq: 1, capturedAt: 1720000000000 };
 const lines = [{ productId: 'promo-2', quantity: 1, flavors: ['baunilha', 'tradicional'] }];
+test('cierre a ciegas compara los cuatro medios por separado y exige ceros explícitos', () => {
+  const input = { ...base, kind: 'close', blind: true, countedCash: 1350 };
+  const shift = { terminalCountRequired: true, openingCash: 1000, totals: { ...blankTotals(), cash: 350, debit: 500, pix: 500 } };
+  assert.throws(() => postEvent(shift, normalizeEvent(input)), /POSnet/);
+  assert.throws(() => normalizeEvent({ ...input, terminal: { credit: 0, debit: 500 } }), /rango/);
+  const { closing } = postEvent(shift, normalizeEvent({ ...input, terminal: { credit: 0, debit: 400, pix: 600 } }));
+  assert.equal(closing.difference, 0);
+  assert.deepEqual(closing.terminalExpected, { credit: 0, debit: 500, pix: 500 });
+  assert.deepEqual(closing.terminal, { credit: 0, debit: 400, pix: 600 });
+});
 test('preços, sabores e quantidade vêm do catálogo cerrado', () => {
   assert.deepEqual([priceLines(lines, starterCatalog).amount, priceLines(lines, starterCatalog).stockUsed], [1500, 2]);
   assert.throws(() => priceLines([{ ...lines[0], flavors: ['baunilha'] }], starterCatalog), /sabores/);

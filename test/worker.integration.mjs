@@ -50,7 +50,7 @@ test('D1 isola Cachoeira e Ingleses, deduplica concorrência e publica os fecham
   const capturedAt = Date.now();
   const sale = { id: 'sale-1', seq: 1, capturedAt, kind: 'sale', lines: [{ productId: 'promo-2', quantity: 1, flavors: ['tradicional', 'nutella'] }],
     payments: { cash: 600, pix: 900 } };
-  const close = { id: 'close-1', seq: 2, capturedAt, kind: 'close', countedCash: 2699, reason: 'Diferencia conferida' };
+  const close = { id: 'close-1', seq: 2, capturedAt, kind: 'close', countedCash: 2699, terminal: { credit: 0, debit: 0, pix: 0 }, reason: 'Diferencia conferida' };
   assert.equal((await post(close)).status, 400);
   assert.equal((await post({ ...sale, payments: { cash: 1 } })).status, 400);
   const receipts = await Promise.all([post(sale), post(sale), post(sale)]);

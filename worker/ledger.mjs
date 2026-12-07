@@ -100,7 +100,7 @@ export async function openShift(db, uid, input) {
     }
     requireValue(!shop.activeShiftId, 'El turno anterior todavía está abierto.');
     const prior = shop.lastDelivery?.date === date ? shop.lastDelivery : null;
-    const shift = { flexible, slot, handover, cutoff, receivedFrom: prior,
+    const shift = { terminalCountRequired: true, flexible, slot, handover, cutoff, receivedFrom: prior,
       id: shiftId, storeId, storeName: shop.name, terminalId, terminalName: terminal.name,
       date, uid, operator: user.name, installationId, status: 'open', openedAt: now,
       openingCash, catalog: shop.catalog, stock: shop.rawStock ?? 0, openingStock: shop.rawStock ?? 0,

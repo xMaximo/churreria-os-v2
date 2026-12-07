@@ -1,4 +1,4 @@
-import { businessDate, METHODS, shiftSchedule } from '../shared/domain.mjs';
+import { businessDate, METHODS, shiftSchedule, TERMINAL_METHODS } from '../shared/domain.mjs';
 
 export const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -189,6 +189,17 @@ function paymentText(payments) {
   return METHODS.filter(m => payments[m]).map(m => paymentName[m] + ' ' + brl(payments[m])).join(' · ');
 }
 export function closingDetails(closing) {
+  if (closing.terminal) {
+    const rows = [['Efectivo', closing.countedCash, closing.expected],
+      ...TERMINAL_METHODS.map(m => [paymentName[m], closing.terminal[m], closing.terminalExpected[m]])];
+    const matches = rows.every(([, declared, expected]) => declared === expected);
+    return `<p><strong>${matches ? 'Los cuatro medios cuadran.' : 'Hay diferencias para revisar.'}</strong></p>
+      <div class="table-wrap"><table><thead><tr><th>Medio</th><th>Declarado</th><th>Pereyra CO</th><th>Diferencia</th></tr></thead><tbody>
+      ${rows.map(([name, declared, expected]) => {
+        const diff = declared - expected;
+        return `<tr><td>${name}</td><td>${brl(declared)}</td><td>${brl(expected)}</td><td>${diff ? (diff > 0 ? 'De más ' : 'De menos ') + brl(Math.abs(diff)) : 'Cuadra'}</td></tr>`;
+      }).join('')}</tbody></table></div>${closing.reason ? '<p>' + esc(closing.reason) + '</p>' : ''}`;
+  }
   return `<dl class="ledger">${[['Efectivo esperado', closing.expected], ['Efectivo contado', closing.countedCash], ['Diferencia', closing.difference]]
     .map(([name, value]) => `<div><dt>${name}</dt><dd>${brl(value)}</dd></div>`).join('')}</dl>${closing.reason ? `<p>${esc(closing.reason)}</p>` : ''}`;
 }

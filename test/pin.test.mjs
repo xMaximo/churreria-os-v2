@@ -92,7 +92,7 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   assert.deepEqual((await overview()).stores[1].sales, { churros: 0, products: [], fillings: [] });
   const paid = { ...sale.event, seq: 3, id: crypto.randomUUID() };
   await record(DB, uid, { ...ids, event: paid });
-  await record(DB, uid, { ...ids, event: { id: crypto.randomUUID(), seq: 4, capturedAt: Date.now(), kind: 'close', countedCash: 0 } });
+  await record(DB, uid, { ...ids, event: { id: crypto.randomUUID(), seq: 4, capturedAt: Date.now(), kind: 'close', terminal: { credit: 0, debit: 0, pix: 2350 }, countedCash: 0 } });
   now += 60_000;
   const phone = { ...ids, installationId: crypto.randomUUID(), shiftId: crypto.randomUUID() };
   assert.ok((await context(DB, uid, phone)).stores[0].terminals.some(t => t.id === ids.terminalId));
@@ -101,7 +101,7 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   assert.equal(reopened.receivedFrom.shiftId, ids.shiftId);
   assert.equal(reopened.totals.sold, 0);
   await assert.rejects(openShift(DB, uid, { ...ids, shiftId: crypto.randomUUID() }), /turno/);
-  await record(DB, uid, { ...phone, event: { id: crypto.randomUUID(), seq: 1, capturedAt: now, kind: 'close', countedCash: 0 } });
+  await record(DB, uid, { ...phone, event: { id: crypto.randomUUID(), seq: 1, capturedAt: now, kind: 'close', terminal: { credit: 0, debit: 0, pix: 2350 }, countedCash: 0 } });
   now = Date.parse('2026-11-29T16:00:00-03:00');
   const evening = { ...ids, shiftId: crypto.randomUUID(), openingCash: 100 };
   const tarde = await openShift(DB, uid, evening);
@@ -119,7 +119,7 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   assert.equal((await context(DB, uid, evening)).active.status, 'awaiting-count');
   await assert.rejects(checkSale(DB, uid, { ...evening, lines }), /03:00/);
   await assert.rejects(record(DB, uid, { ...evening, event: { ...sale.event, id: crypto.randomUUID(), capturedAt: now } }), /03:00/);
-  const takeover = { action: 'handover-close', ...evening, seq: 2, at: now + 60000, id: crypto.randomUUID(), reason: 'Relevo con arqueo pendiente', countedCash: 80 };
+  const takeover = { action: 'handover-close', ...evening, seq: 2, at: now + 60000, id: crypto.randomUUID(), reason: 'Relevo con arqueo pendiente', countedCash: 80, terminal: { credit: 0, debit: 0, pix: 0 } };
   now += 60000;
   await assert.rejects(manage(DB, uid, takeover), { code: 'permission-denied' });
   await manage(DB, 'admin', takeover);
@@ -139,6 +139,9 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   await assert.rejects(salesHistory(DB, uid, { storeId: 'cachoeira', period: 'all', date: opened.date }), { code: 'permission-denied' });
   const shifts = await manage(DB, 'admin', { action: 'shifts', storeId: ids.storeId, date: opened.date });
   assert.equal(shifts[0].closing.expected, 350);
+  assert.equal(shifts[0].closing.terminal.pix, 2350);
+  assert.equal(shifts[0].closing.terminalExpected.debit, 2000);
+  assert.equal(shifts[0].closing.terminalExpected.pix, 0);
   assert.equal(shifts[0].closing.difference, -350);
   assert.equal(shifts[0].totals.debit, 2000);
   assert.deepEqual(shifts.map(s => s.slot), ['mañana', 'mañana', 'tarde']);
@@ -194,7 +197,7 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   await assert.rejects(manage(DB, 'admin', count), /stock cambió/);
   await manage(DB, 'admin', { ...count, expected: 1 });
   await assert.rejects(manage(DB, 'admin', { ...adjustment, receiptId: crypto.randomUUID() }), /supera/);
-  await record(DB, uid, { ...manual, event: { id: crypto.randomUUID(), seq: 2, capturedAt: now, kind: 'close', countedCash: 0 } });
+  await record(DB, uid, { ...manual, event: { id: crypto.randomUUID(), seq: 2, capturedAt: now, kind: 'close', terminal: { credit: 0, debit: 0, pix: 2350 }, countedCash: 0 } });
   await saveEmployee(env, 'admin', 'Bearer admin-token', { ...employee, active: false, pin: '' });
   await assert.rejects(verifyPinSession(env, session.token.slice(4)), { code: 'unauthenticated' });
   for (let attempt = 0; attempt < 12; attempt++) {

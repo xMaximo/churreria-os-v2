@@ -50,6 +50,7 @@ async function exercise(browserType, device, store, terminal, offline) {
     await page.getByRole('button', { name: 'Contar y cerrar turno' }).click();
     assert.equal(await page.getByText('Saldo esperado en efectivo').count(), 0);
     await page.getByLabel('Efectivo contado').fill('5,00');
+    for (const method of ['Crédito', 'Débito', 'Pix']) await page.getByRole('dialog').getByLabel(method, { exact: true }).fill('0');
     await page.getByRole('button', { name: 'Confirmar cierre' }).click();
     await page.getByRole('button', { name: 'Aceptar' }).click();
     let lostReply = false;

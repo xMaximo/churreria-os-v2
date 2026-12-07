@@ -55,7 +55,7 @@ export async function manage(db, uid, data) {
     const shift = await get(db, shiftKey(data.storeId, data.shiftId));
     requireValue(shift, 'Turno inexistente.');
     return record(db, uid, { storeId: shift.storeId, shiftId: shift.id, installationId: shift.installationId,
-      event: { kind: 'close', id: data.id, seq: data.seq, capturedAt: data.at, countedCash: data.countedCash, reason: label(data.reason) } }, true);
+      event: { kind: 'close', id: data.id, seq: data.seq, capturedAt: data.at, countedCash: data.countedCash, terminal: data.terminal, reason: label(data.reason) } }, true);
   }
   if (data.action === 'shifts') {
     const storeId = identifier(data.storeId);

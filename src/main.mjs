@@ -3,7 +3,7 @@ import * as local from './local.mjs';
 import { categories as expenseCategories, expenseUnits } from '../shared/expenses.mjs';
 import { summarizeSales } from '../shared/sales-summary.mjs';
 import { connect, errorText, transient } from './firebase.mjs';
-import { shiftSchedule, METHODS, priceLines, requireValue, starterCatalog } from '../shared/domain.mjs';
+import { shiftSchedule, METHODS, priceLines, requireValue, starterCatalog, TERMINAL_METHODS } from '../shared/domain.mjs';
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
 import {
   actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
@@ -252,6 +252,13 @@ function modalForm(title, body, submit, handler) {
   if (!dialog.open) dialog.showModal();
 }
 function closeModal() { if (dialog.open) dialog.close(); modal = null; }
+function terminalFields() {
+  return '<fieldset><legend>Reporte del POSnet</legend><p>Copiá los importes de este puesto y turno, antes de comisiones. Si un medio no tuvo cobros, ingresá 0.</p>' +
+    TERMINAL_METHODS.map(m => moneyInput(m, paymentName[m])).join('') + '</fieldset>';
+}
+function readTerminal(data) {
+  return Object.fromEntries(TERMINAL_METHODS.map(m => [m, parseMoney(data.get(m))]));
+}
 function reasonField(required = true) {
   return '<label>Motivo<textarea name="reason" rows="2" maxlength="120"' + (required ? ' required' : '') + '></textarea></label>';
 }
@@ -447,14 +454,12 @@ const clicks = {
     const calculator = '<details><summary>Sumar billetes y monedas</summary>' +
       denominations.map(cents => `<label>${brl(cents)}<input data-cash-value="${cents}" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="0"></label>`).join('') +
       '<button type="button" class="secondary" data-action="apply-count">Usar suma como efectivo contado</button></details>';
-    modalForm('Cierre a ciegas de efectivo', '<p>Contá todo el efectivo del cajón, incluido el fondo inicial. Al confirmar, el conteo queda registrado y se muestra la diferencia.</p>' +
-      calculator + moneyInput('amount', 'Efectivo contado') + '<label>Observación opcional<textarea name="reason" maxlength="120"></textarea></label>',
+    modalForm('Cierre a ciegas de caja y POSnet', '<p>Contá todo el efectivo del cajón, incluido el fondo inicial. Al confirmar se comparan los cuatro importes.</p>' +
+      calculator + moneyInput('amount', 'Efectivo contado') + terminalFields() + '<label>Observación opcional<textarea name="reason" maxlength="120"></textarea></label>',
     'Confirmar cierre', async data => {
       requireValue(shift()?.id === active.id, 'El turno cambió. Revisá la caja.');
-      const event = await saveOperation({ kind: 'close', blind: true, countedCash: parseMoney(data.get('amount')), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
-      const difference = event.closing.difference;
-      const result = difference === 0 ? 'El efectivo cuadra.' : (difference < 0 ? 'Faltan ' : 'Sobran ') + brl(Math.abs(difference)) + '.';
-      modalForm('Conteo registrado', '<p>' + result + '</p>' + closingDetails(event.closing), 'Aceptar', closeModal);
+      const event = await saveOperation({ kind: 'close', blind: true, countedCash: parseMoney(data.get('amount')), terminal: readTerminal(data), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
+      modalForm('Conteo registrado', closingDetails(event.closing), 'Aceptar', closeModal);
     });
   },
   'apply-count': () => {
@@ -547,8 +552,8 @@ const clicks = {
     const shift = admin.detail.rows.find(row => row.id === id);
     const request = { id: crypto.randomUUID(), at: Date.now(), seq: shift.nextSeq };
     modalForm('Cerrar por relevo', '<p>Confirmá que el dispositivo terminó de sincronizar. Contá el efectivo que queda en la caja.</p>' +
-      moneyInput('amount', 'Efectivo contado') + reasonField(), 'Registrar cierre', async data => {
-        await mutate({ action: 'handover-close', storeId: store, shiftId: id, ...request, countedCash: parseMoney(data.get('amount')), reason: data.get('reason') });
+      moneyInput('amount', 'Efectivo contado') + terminalFields() + reasonField(), 'Registrar cierre', async data => {
+        await mutate({ action: 'handover-close', storeId: store, shiftId: id, ...request, countedCash: parseMoney(data.get('amount')), terminal: readTerminal(data), reason: data.get('reason') });
         await clicks['admin-shifts']({ id: store });
       });
   },
