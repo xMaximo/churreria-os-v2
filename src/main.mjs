@@ -402,8 +402,9 @@ const clicks = {
   'history-more': async () => { historyLimit += 50; await refresh(); },
   'event-detail': ({ id }) => {
     if (view === 'admin') {
-      const event = admin.events?.rows.find(row => row.id === id);
-      if (event) modalForm(actionName[event.kind], receipt(event, admin.events.shift, true));
+      const selection = admin.tab === 'closures' ? admin.closures?.selected : admin.events;
+      const event = selection?.rows.find(row => row.id === id);
+      if (event) modalForm(actionName[event.kind], receipt(event, selection.shift, true));
       return;
     }
     const row = localRows.find(item => item.id === id);
@@ -537,6 +538,35 @@ const clicks = {
     });
   },
   'export-report': () => download(`churreria-${admin.date}.csv`, 'text/csv;charset=utf-8', reportCsv(admin.date, admin.data.stores)),
+  'closure-home': () => { admin.closures = null; draw(); },
+  'closure-store': async ({ id }) => {
+    const result = await api.admin({ action: 'closure-days', storeId: id });
+    admin.closures = { store: id, days: result.rows, more: result.more };
+    draw();
+  },
+  'closure-more-days': async () => {
+    const p = admin.closures;
+    const result = await api.admin({ action: 'closure-days', storeId: p.store, before: p.days.at(-1).date });
+    p.days.push(...result.rows);
+    p.more = result.more;
+    draw();
+  },
+  'closure-days': () => clicks['closure-store']({ id: admin.closures.store }),
+  'closure-day': async ({ id }) => {
+    const p = admin.closures;
+    const shifts = await api.admin({ action: 'shifts', storeId: p.store, date: id });
+    Object.assign(p, { date: id, shifts, selected: null });
+    draw();
+  },
+  'closure-shifts': () => clicks['closure-day']({ id: admin.closures.date }),
+  'closure-shift': async ({ id }) => {
+    const p = admin.closures;
+    const selected = { id, store: p.store, shift: p.shifts.find(s => s.id === id), rows: [] };
+    await loadEvents(selected);
+    p.selected = selected;
+    draw();
+  },
+  'closure-more-events': () => loadEvents(admin.closures.selected),
   'admin-shifts': async ({ id }) => {
     const detail = { id, name: currentStore(id).name };
     admin.detail = detail;
@@ -612,7 +642,7 @@ async function loadEvents(selected) {
   const rows = await api.admin({ action: 'events', shiftId: selected.id, storeId: selected.store, from: selected.rows.at(-1)?.seq ?? 0 });
   selected.rows.push(...rows);
   selected.more = rows.length === 150;
-  if (admin.events === selected) draw();
+  if (admin.events === selected || admin.closures?.selected === selected) draw();
 }
 
 const forms = {
@@ -760,7 +790,7 @@ async function init() {
         view = 'sale';
         lastSale = null;
         admin.request++;
-        Object.assign(admin, { data: null, audit: null, detail: null, events: null, tab: 'overview' });
+        Object.assign(admin, { data: null, audit: null, detail: null, events: null, closures: null, tab: 'overview' });
         closeModal();
       }
       await refresh();

@@ -57,6 +57,16 @@ export async function manage(db, uid, data) {
     return record(db, uid, { storeId: shift.storeId, shiftId: shift.id, installationId: shift.installationId,
       event: { kind: 'close', id: data.id, seq: data.seq, capturedAt: data.at, countedCash: data.countedCash, terminal: data.terminal, reason: label(data.reason) } }, true);
   }
+  if (data.action === 'closure-days') {
+    const storeId = identifier(data.storeId);
+    const before = data.before ? dateId(data.before) : '9999-12-31';
+    const { results } = await db.prepare(`SELECT json_extract(value,'$.date') AS date, COUNT(*) AS shifts,
+      SUM(CASE WHEN json_extract(value,'$.status')='closed' THEN 1 ELSE 0 END) AS closed,
+      SUM(json_extract(value,'$.totals.gross')-json_extract(value,'$.totals.voided')) AS sales
+      FROM records WHERE kind='shift' AND group_id=? AND json_extract(value,'$.date') < ?
+      GROUP BY json_extract(value,'$.date') ORDER BY date DESC LIMIT 32`).bind(storeId, before).all();
+    return { rows: results.slice(0,31), more: results.length > 31 };
+  }
   if (data.action === 'shifts') {
     const storeId = identifier(data.storeId);
     const date = dateId(data.date);

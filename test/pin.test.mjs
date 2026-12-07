@@ -145,6 +145,11 @@ test('PIN vincula um operador à sua local e grava somente o perfil no Firestore
   assert.equal(shifts[0].closing.difference, -350);
   assert.equal(shifts[0].totals.debit, 2000);
   assert.deepEqual(shifts.map(s => s.slot), ['mañana', 'mañana', 'tarde']);
+  const daysRequest = { action: 'closure-days', storeId: ids.storeId };
+  await assert.rejects(manage(DB, uid, daysRequest), { code: 'permission-denied' });
+  const days = await manage(DB, 'admin', daysRequest);
+  assert.deepEqual(days.rows.map(row => ({ ...row })), [{ date: opened.date, shifts: 3, closed: 3, sales: 2350 }]);
+  assert.equal((await manage(DB, 'admin', { ...daysRequest, before: opened.date })).rows.length, 0);
   assert.equal(shifts[2].closedAt, tarde.cutoff);
   assert.equal(shifts[2].closing.difference, -10);
   assert.equal(shifts[2].closedBy, 'admin');

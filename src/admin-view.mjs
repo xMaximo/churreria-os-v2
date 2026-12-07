@@ -3,16 +3,18 @@ import { actionName, brl, categories, closingDetails, dayLabel, esc, eventsTable
   hour, moneyInput, numberInput, option, panelEmpty, paymentName, salesDetail } from './view.mjs';
 
 import { expensesPage } from './expenses-view.mjs';
+import { closuresPage } from './closures-view.mjs';
 
-const tabs = { overview: 'Resumen', finance: 'Gastos y temporada', stores: 'Locales y catálogos', users: 'Equipo', audit: 'Auditoría' };
+const tabs = { overview: 'Resumen', closures: 'Cierres', finance: 'Gastos y temporada', stores: 'Locales y catálogos', users: 'Equipo', audit: 'Auditoría' };
 const net = row => row.totals.gross - row.totals.voided;
-export function adminPage({ date, tab, data, error, audit, detail, events, storeId, finance }) {
+export function adminPage({ date, tab, data, error, audit, detail, events, storeId, finance, closures }) {
   const nav = `<div class="chips admin-tabs">${Object.entries(tabs).map(([id, text]) => `<button class="chip${tab === id ? ' selected' : ''}" aria-pressed="${tab === id}" data-action="admin-tab" data-id="${id}">${text}</button>`).join('')}</div>`;
   const datePicker = `<label class="date-picker">Fecha del informe<input id="report-date" type="date" value="${esc(date)}" required></label>`;
-  const title = header('Administración de Pereyra CO', 'Ventas, gastos y cajas de tus puestos.', tab === 'finance' ? '' : datePicker) + nav;
+  const title = header('Administración de Pereyra CO', 'Ventas, gastos y cajas de tus puestos.', ['finance','closures'].includes(tab) ? '' : datePicker) + nav;
   if (error) return title + `<div class="notice failure">${esc(error)} <button data-action="refresh-admin" class="quiet">Volver a intentar</button></div>`;
   if (!data) return title + '<p class="notice">Cargando datos de los locales…</p>';
   if (tab === 'finance') return title + expensesPage(data.stores, finance);
+  if (tab === 'closures') return title + closuresPage(data.stores, closures);
   if (tab === 'audit') {
     return title + `<section class="card section"><h2>Cambios administrativos</h2><button class="secondary" data-action="backup-relevo">Exportar operaciones locales pendientes de un relevo</button>
       ${!audit ? '<p>Cargando cambios…</p>' : audit.length ? `<ul class="list">${audit.map(row => `<li><div><strong>${actionName[row.action] ?? esc(row.action)}</strong><small>${esc(row.action === 'Ajuste de stock' ? `${data.stores.find(s => s.id === row.data.storeId)?.name ?? row.data.storeId} · ${row.data.before} → ${row.data.balance} · ${row.data.reason}` : row.data.name ?? row.data.storeId ?? data.users.find(u => u.uid === row.data.targetUid)?.name ?? 'Cambio de acceso')}</small></div><small>${dayLabel(new Date(row.at).toISOString().slice(0, 10))} · ${hour(row.at)}</small></li>`).join('')}</ul>` :

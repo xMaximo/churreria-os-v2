@@ -236,6 +236,13 @@ dialog::backdrop { background: #0b273dc5; }
   .stock-chip { max-width: 101px; }
   .product { padding: 8px; gap: 5px; }
 }
+.closure-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 12px; margin-top: 14px; }
+.closure-list { display: grid; gap: 8px; margin: 14px 0; }
+.closure-link { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 15px; text-align: left; background: var(--paper); color: var(--accent-dark); border: 1px solid var(--border); border-radius: 10px; }
+.closure-link:hover { background: var(--soft); }
+.closure-link small { display: block; margin-top: 4px; color: var(--muted); }
+.closure-link > span:last-child { white-space: nowrap; }
+.closure-path { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-block: 16px; color: var(--muted); }
 @media print {
   body:has(dialog[open]) #app, .toast, dialog button, dialog::backdrop { display: none; }
   dialog[open] { position: static; box-shadow: none; border: none; width: 100%; margin: 0; max-height: none; }
