@@ -37,8 +37,12 @@ export function header(title, subtitle, action = '') {
 export function boot(message, retry = false) {
   return `<main class="access"><section class="access-card">${brand()}<h1>${esc(message)}</h1>${retry ? '<button class="primary" data-action="reload">Volver a intentar</button>' : ''}</section></main>`;
 }
-export function login(emailMode = false) {
-  return `<main class="access"><section class="access-card">${brand()}<h1>Ingresar al sistema</h1>${emailMode ? `
+export function login(emailMode = false, adminPinMode = false, trustedAdmin = false) {
+  return `<main class="access"><section class="access-card">${brand()}<h1>Ingresar al sistema</h1>${adminPinMode && trustedAdmin ? `
+    <form data-form="login-admin-pin">
+      <label>PIN de administración<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required autocomplete="off"></label>
+      <button class="primary" type="submit">Entrar</button>
+    </form><button class="quiet" type="button" data-action="login-mode">Ingresar con correo</button><button class="quiet" type="button" data-action="login-employee-pin">PIN de empleado</button>` : emailMode ? `
     <form data-form="login">
       <label>Correo electrónico<input type="email" name="email" required autocomplete="username" placeholder="nombre@empresa.com"></label>
       <label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label>
@@ -49,6 +53,7 @@ export function login(emailMode = false) {
       <label>PIN personal<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required autocomplete="off"></label>
       <button class="primary" type="submit">Entrar</button>
     </form><button class="quiet" type="button" data-action="login-mode">Ingresar con correo</button>`}
+    ${trustedAdmin && !adminPinMode ? '<button class="quiet" type="button" data-action="login-admin-mode">PIN de administración</button>' : ''}
   </section></main>`;
 }
 export function shell({ nav, user, store, view, content, sync }) {
