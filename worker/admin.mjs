@@ -107,7 +107,8 @@ export async function manage(db, uid, data) {
         'El empleado tiene un turno abierto. Completá la sincronización antes de reducir su acceso.', 'failed-precondition');
       const shops = await tx.getAll(...stores.map(shopKey));
       requireValue(shops.every(Boolean), 'Local inválido.');
-      tx.set(target, { name, email, role, stores, active, activeShiftCount: count });
+      tx.set(target, { name, email, role, stores, active, activeShiftCount: count,
+        adminPinVersion: (previous?.adminPinVersion ?? 0) + (previous && (previous.role !== role || previous.active !== active) ? 1 : 0) });
       audit(tx, uid, 'user', { targetUid, role, stores, active });
       return { ok: true };
     });

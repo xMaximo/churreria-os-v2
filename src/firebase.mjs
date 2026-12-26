@@ -6,6 +6,7 @@ import {
 
 const configKey = 'churreria-firebase-web';
 const pinSessionKey = 'churreria-pin-session';
+const adminDeviceStorageKey = 'churreria-admin-trusted-device';
 function serviceError(code, message) {
   return Object.assign(new Error(message), { code: 'api/' + code });
 }
@@ -79,6 +80,29 @@ export async function connect() {
       localStorage.removeItem(pinSessionKey);
       if (auth.currentUser) await signOut(auth);
       else notify(null);
+    },
+    hasAdminDevice: () => !!localStorage.getItem(adminDeviceStorageKey),
+    emailAuthenticated: () => !!auth.currentUser,
+    pinAuthenticated: () => !auth.currentUser && !!employee,
+    async loginAdminPin(pin) {
+      const deviceKey = localStorage.getItem(adminDeviceStorageKey);
+      if (!deviceKey) throw serviceError('unauthenticated', 'Ingresá con tu correo y activá el PIN en este dispositivo.');
+      const { result } = await requestJson('/api/adminPinLogin', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin, deviceKey }) }, 15_000);
+      employee = result;
+      localStorage.setItem(pinSessionKey, JSON.stringify(employee));
+      notify({ uid: employee.uid });
+    },
+    async enrollAdminPin() {
+      if (!auth.currentUser) throw serviceError('permission-denied', 'Ingresá con tu correo.');
+      const result = await call('adminPin')({ action: 'enroll' });
+      localStorage.setItem(adminDeviceStorageKey, result.deviceKey);
+      return result.pin;
+    },
+    async revokeAdminPin() {
+      if (!auth.currentUser) throw serviceError('permission-denied', 'Ingresá con tu correo.');
+      await call('adminPin')({ action: 'revoke' });
+      localStorage.removeItem(adminDeviceStorageKey);
     },
     history: call('salesHistory'), correctClosed: call('correctClosedPayment'),
     context: call('sessionContext'), open: call('startShift'), checkSale: call('checkSale'), checkRefund: call('checkRefund'), post: call('postOperation'), admin: call('adminConsole')

@@ -49,7 +49,7 @@ function correctPayment(event, targetShift, closed = false) {
     });
 }
 let cashSummary = summarizeSales([]);
-let emailLogin = false;
+let emailLogin = false, adminPinLoginMode = false;
 const dialog = document.createElement('dialog');
 const toast = document.createElement('div');
 toast.className = 'toast';
@@ -82,7 +82,7 @@ function netBadge() { return status(shift(), navigator.onLine, !!register?.inten
 function drawBadge() { const target = document.querySelector('#sync-state'); if (target) target.innerHTML = netBadge(); }
 function draw() {
   if (user === undefined) return;
-  if (!user) { app.innerHTML = login(emailLogin); return; }
+  if (!user) { app.innerHTML = login(emailLogin, adminPinLoginMode, api?.hasAdminDevice() ?? false); return; }
   const active = shift();
   if (checkoutId !== draft()?.id) {
     checkoutId = draft()?.id;
@@ -100,7 +100,7 @@ function draw() {
   const paymentField = focused?.form?.dataset.form === 'sale' ? focused.name : '';
   const selection = (searchActive || paymentField) ? [focused.selectionStart, focused.selectionEnd] : null;
   let content;
-  if (view === 'admin' && isAdmin) content = adminPage(admin);
+  if (view === 'admin' && isAdmin) content = adminPage({ ...admin, emailAuthenticated: api.emailAuthenticated() });
   else if (view === 'history') content = historyFilters(salesLog, session?.stores ?? [], active) +
     (active && salesLog.period === 'shift' ? historyPage(active, localRows.slice(0, historyLimit), localRows.length > historyLimit) : periodSales(salesLog, active, isAdmin));
   else if (!active) content = openingPage(session?.stores ?? [], storeId,
@@ -170,7 +170,7 @@ async function context(onlySchedule = false) {
     }
     if (loaded.active && !register.shift && !register.intent) await local.resumeShift(uid, loaded.active);
   } catch (error) {
-    if (user?.uid === uid && uid.startsWith('employee-') && error.code === 'api/unauthenticated') {
+    if (user?.uid === uid && api.pinAuthenticated() && error.code === 'api/unauthenticated') {
       await api.logout();
       message('Volvé a ingresar con tu PIN.');
     } else if (user?.uid === uid) loadingError = errorText(error);
@@ -316,7 +316,20 @@ async function mutate(data) {
 function currentStore(id) { return admin.data?.stores.find(store => store.id === id); }
 
 const clicks = {
-  'login-mode': () => { emailLogin = !emailLogin; draw(); },
+  'login-mode': () => { emailLogin = adminPinLoginMode || !emailLogin; adminPinLoginMode = false; draw(); },
+  'login-admin-mode': () => { adminPinLoginMode = true; draw(); },
+  'login-employee-pin': () => { adminPinLoginMode = false; emailLogin = false; draw(); },
+  'enroll-admin-pin': () => {
+    modalForm('Activar PIN de administración', '<p>El PIN funcionará solo en este dispositivo. Se revocará el PIN de cualquier dispositivo anterior. Para cambiar usuarios o permisos tendrás que ingresar con tu correo.</p>', 'Generar PIN', async () => {
+      const pin = await api.enrollAdminPin();
+      modalForm('PIN de administración', `<p>Guardalo en un lugar seguro. No lo compartas. Solo se muestra una vez.</p><label>PIN personal<input readonly value="${esc(pin)}"></label>`, 'Finalizar', closeModal);
+    });
+  },
+  'revoke-admin-pin': () => {
+    modalForm('Revocar PIN administrativo', '<p>El PIN de tu dispositivo autorizado dejará de funcionar y sus sesiones se cerrarán al intentar conectarse.</p>', 'Revocar', async () => {
+      await api.revokeAdminPin(); closeModal(); message('PIN revocado.');
+    });
+  },
   'generate-pin': () => {
     const sample = new Uint32Array(1);
     do { crypto.getRandomValues(sample); } while (sample[0] >= 4_200_000_000);
@@ -654,6 +667,7 @@ const forms = {
   },
   login: async data => { await api.login(data.get('email').trim(), data.get('password')); },
   'login-pin': async data => { await api.loginPin(data.get('pin')); },
+  'login-admin-pin': async data => { await api.loginAdminPin(data.get('pin')); },
   open: async data => {
     requireValue(navigator.onLine, 'Conectá el dispositivo para abrir el turno.');
     await local.startIntent(user.uid, data.get('storeId'), data.get('terminalId'), parseMoney(data.get('openingCash')));

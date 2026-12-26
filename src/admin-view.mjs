@@ -7,7 +7,7 @@ import { closuresPage } from './closures-view.mjs';
 
 const tabs = { overview: 'Resumen', closures: 'Cierres', finance: 'Gastos y temporada', stores: 'Locales y catálogos', users: 'Equipo', audit: 'Auditoría' };
 const net = row => row.totals.gross - row.totals.voided;
-export function adminPage({ date, tab, data, error, audit, detail, events, storeId, finance, closures }) {
+export function adminPage({ date, tab, data, error, audit, detail, events, storeId, finance, closures, emailAuthenticated }) {
   const nav = `<div class="chips admin-tabs">${Object.entries(tabs).map(([id, text]) => `<button class="chip${tab === id ? ' selected' : ''}" aria-pressed="${tab === id}" data-action="admin-tab" data-id="${id}">${text}</button>`).join('')}</div>`;
   const datePicker = `<label class="date-picker">Fecha del informe<input id="report-date" type="date" value="${esc(date)}" required></label>`;
   const title = header('Administración de Pereyra CO', 'Ventas, gastos y cajas de tus puestos.', ['finance','closures'].includes(tab) ? '' : datePicker) + nav;
@@ -22,10 +22,10 @@ export function adminPage({ date, tab, data, error, audit, detail, events, store
   }
   if (tab === 'users') {
     return title + `<section class="card section"><div class="card-heading"><div><h2>Equipo</h2></div>
-      <button class="primary" data-action="edit-employee">Crear empleado con PIN</button></div>
-      <button class="secondary" data-action="edit-user">Dar acceso por correo electrónico</button>
+      ${emailAuthenticated ? '<button class="primary" data-action="edit-employee">Crear empleado con PIN</button>' : ''}</div>
+      ${emailAuthenticated ? '<div class="button-row"><button class="secondary" data-action="edit-user">Dar acceso por correo electrónico</button><button class="secondary" data-action="enroll-admin-pin">Activar PIN en este dispositivo</button><button class="secondary" data-action="revoke-admin-pin">Revocar mi PIN</button></div>' : '<p class="notice">Para crear o editar usuarios y permisos, salí e ingresá con tu correo electrónico.</p>'}
       <ul class="list">${data.users.map(user => `<li><div><strong>${esc(user.name)}</strong><small>${user.pinAccount ? esc(data.stores.find(store => store.id === user.stores[0])?.name) : esc(user.email)} · ${user.role === 'admin' ? 'Administración' : 'Operación de caja'}${user.pending ? ' · Firestore pendiente' : user.active ? '' : ' · Inactivo'}</small></div>
-      <button data-action="${user.pinAccount ? 'edit-employee' : 'edit-user'}" data-id="${esc(user.uid)}" class="secondary">Editar</button></li>`).join('')}</ul></section>`;
+      ${emailAuthenticated ? `<button data-action="${user.pinAccount ? 'edit-employee' : 'edit-user'}" data-id="${esc(user.uid)}" class="secondary">Editar</button>` : ''}</li>`).join('')}</ul></section>`;
   }
   if (tab === 'stores') {
     const store = data.stores.find(s => s.id === storeId) ?? data.stores[0];
