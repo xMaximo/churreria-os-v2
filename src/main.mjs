@@ -6,7 +6,7 @@ import { connect, errorText, transient } from './firebase.mjs';
 import { shiftSchedule, METHODS, priceLines, requireValue, starterCatalog, TERMINAL_METHODS } from '../shared/domain.mjs';
 import { adminPage, productFields, reportCsv, userFields } from './admin-view.mjs';
 import {
-  actionName, boot, brl, cashPage, closingDetails, esc, historyPage, login, moneyInput, numberInput, openingPage,
+  actionName, boot, brl, cashPage, closeReceipt, closeReceiptFor, esc, historyPage, login, moneyInput, numberInput, openingPage,
   decimal, historyFilters, periodSales, paymentName, option, parseMoney, receipt, salePage, shell, status
 } from './view.mjs';
 
@@ -55,7 +55,7 @@ const toast = document.createElement('div');
 toast.className = 'toast';
 toast.setAttribute('role', 'status');
 document.body.append(dialog, toast);
-let api, user, session, register, loadingError, modal, lastSale, notifyTimer;
+let api, user, session, register, loadingError, modal, lastSale, notifyTimer, closeReceiptId;
 let view = 'sale', category = 'all', query = '', storeId, checkoutId, payment = 'pix', split = {}, tendered = '';
 let localRows = [], historyLimit = 50, busy = false, syncing = false, retryAt = 0, failures = 0, opening = false, openingRetryAt = 0;
 const admin = { date: shiftSchedule().date, tab: 'overview', data: null, request: 0,
@@ -82,6 +82,7 @@ function netBadge() { return status(shift(), navigator.onLine, !!register?.inten
 function drawBadge() { const target = document.querySelector('#sync-state'); if (target) target.innerHTML = netBadge(); }
 function draw() {
   if (user === undefined) return;
+  updateCloseReceipt();
   if (!user) { app.innerHTML = login(emailLogin); return; }
   const active = shift();
   if (checkoutId !== draft()?.id) {
@@ -133,6 +134,7 @@ async function refresh() {
     previous?.nextSeq !== current?.shift?.nextSeq || previous?.error !== current?.shift?.error ||
     register?.intent?.shiftId !== current?.intent?.shiftId;
   register = current;
+  updateCloseReceipt();
   if (view === 'cash' && active) {
     const entries = await local.history(active.id, active.nextSeq, active.nextSeq);
     if (version !== refreshVersion || view !== 'cash') return;
@@ -245,13 +247,33 @@ async function act(operation) {
   } finally { busy = false; }
 }
 function modalForm(title, body, submit, handler) {
+  closeReceiptId = null;
   modal = handler;
   dialog.innerHTML = `<form data-form="modal"><div class="modal-heading"><h2>${esc(title)}</h2><button type="button" class="quiet" data-action="dismiss" aria-label="Cerrar">✕</button></div>
     <div class="modal-body">${body}</div><p class="modal-error" role="alert"></p>
     ${submit ? `<div class="button-row"><button class="primary" type="submit">${esc(submit)}</button><button class="quiet" type="button" data-action="dismiss">Cancelar</button></div>` : ''}</form>`;
   if (!dialog.open) dialog.showModal();
 }
-function closeModal() { if (dialog.open) dialog.close(); modal = null; }
+function closeModal() { if (dialog.open) dialog.close(); modal = null; closeReceiptId = null; }
+function updateCloseReceipt() {
+  if (!closeReceiptId || !dialog.open) return;
+  const receipt = closeReceiptFor(register, user?.uid, closeReceiptId);
+  if (!receipt) { closeModal(); return; }
+  const target = dialog.querySelector('.close-receipt-content');
+  if (target) {
+    const html = closeReceipt(receipt.shift, receipt.synced);
+    if (target.innerHTML !== html) target.innerHTML = html;
+  }
+}
+function showCloseReceipt(id, current = register) {
+  const receipt = closeReceiptFor(current, user?.uid, id);
+  if (!receipt) return;
+  modalForm('Comprobante de cierre', `<div class="close-receipt-content">${closeReceipt(receipt.shift, receipt.synced)}</div>
+    <p class="close-receipt-instructions">Sacá una captura de este comprobante y enviala a administración.</p>
+    <div class="button-row close-receipt-actions"><button type="button" class="primary" data-action="dismiss">Aceptar</button>
+    <button type="button" class="secondary" data-action="print">Imprimir</button></div>`);
+  closeReceiptId = receipt.shift.id;
+}
 function terminalFields() {
   return '<fieldset><legend>Reporte del POSnet</legend><p>Copiá los importes de este puesto y turno, antes de comisiones. Si un medio no tuvo cobros, ingresá 0.</p>' +
     TERMINAL_METHODS.map(m => moneyInput(m, paymentName[m])).join('') + '</fieldset>';
@@ -378,12 +400,7 @@ const clicks = {
     async data => { await addProduct(id, data.getAll('flavor'), revision); closeModal(); });
   },
   'last-sale': () => modalForm('Comprobante de venta', receipt(lastSale, shift(), !!selectedSale()?.recordedAt)),
-  'last-close': () => {
-    const closed = register.lastClose;
-    if (closed?.uid !== user.uid) return;
-    modalForm('Cierre de turno', `<p>${esc(closed.storeName)} · ${esc(closed.terminalName)}</p>${closingDetails(closed.closing)}
-      <button type="button" class="secondary" data-action="print">Imprimir</button>`);
-  },
+  'last-close': () => showCloseReceipt(),
   'history-period': async ({ id }) => {
     salesLog.period = id;
     if (id === 'shift') await refresh(); else await loadSales();
@@ -459,8 +476,9 @@ const clicks = {
       calculator + moneyInput('amount', 'Efectivo contado') + terminalFields() + '<label>Observación opcional<textarea name="reason" maxlength="120"></textarea></label>',
     'Confirmar cierre', async data => {
       requireValue(shift()?.id === active.id, 'El turno cambió. Revisá la caja.');
-      const event = await saveOperation({ kind: 'close', blind: true, countedCash: parseMoney(data.get('amount')), terminal: readTerminal(data), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
-      modalForm('Conteo registrado', closingDetails(event.closing), 'Aceptar', closeModal);
+      await saveOperation({ kind: 'close', blind: true, countedCash: parseMoney(data.get('amount')), terminal: readTerminal(data), reason: data.get('reason').trim(), expectedSeq: active.nextSeq });
+      // Refresh the persisted register: the close may already have been acknowledged.
+      showCloseReceipt(active.id, await local.state());
     });
   },
   'apply-count': () => {
@@ -739,7 +757,7 @@ document.addEventListener('change', event => {
     sideTask(loadAdmin());
   }
 });
-dialog.addEventListener('cancel', () => { modal = null; });
+dialog.addEventListener('cancel', () => { modal = null; closeReceiptId = null; });
 window.addEventListener('online', () => {
   retryAt = 0;
   drawBadge();

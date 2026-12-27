@@ -27,6 +27,7 @@ test('fila durável, exclusão mútua, anulación e cierre ordenado', async () =
   await assert.rejects(() => local.queue(uid, { kind: 'void', saleId: sale.id, reason: 'teste' }), /anular/);
   const counted = await local.queue(uid, { kind: 'close', blind: true, countedCash: 2900, reason: '' });
   assert.equal(counted.closing.difference, -100);
+  assert.equal((await local.state()).shift.closingCapturedAt, counted.capturedAt);
   await assert.rejects(() => local.queue(uid, { kind: 'close', blind: true, countedCash: 3000 }), /cierre/);
   await assert.rejects(() => local.queue(uid, { kind: 'stock', count: 10, reason: 'teste' }), /cierre/);
   assert.equal(await local.nextPending('other'), null);
@@ -42,6 +43,7 @@ test('fila durável, exclusão mútua, anulación e cierre ordenado', async () =
   const closed = await local.state();
   assert.equal(closed.shift, null);
   assert.equal(closed.lastClose.status, 'closed');
+  assert.equal(closed.lastClose.closingCapturedAt, counted.capturedAt);
   assert.equal(closed.lastClose.stock, undefined);
   assert.equal((await local.history(closed.lastClose.id)).length, 4);
 });

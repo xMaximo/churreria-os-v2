@@ -96,6 +96,7 @@ export function salePage({ shift, draft, priced, payment, split, tendered, categ
   try { change = Math.max(0, parseMoney(tendered, true) - (priced?.amount ?? 0)); } catch { /* incomplete amount */ }
   return header('Nueva venta', `Turno de ${shift.operator} · ${dayLabel(shift.date)}`) +
     `${blocked ? `<div class="notice ${shift.error ? 'failure' : ''}">${esc(shift.error ?? 'Cierre registrado en este dispositivo. Esperá la sincronización.')}
+      ${shift.pendingClose ? '<button class="quiet" data-action="last-close">Ver comprobante de cierre</button>' : ''}
       <button class="quiet" data-action="retry-sync">Sincronizar ahora</button>
       <button class="quiet" data-action="backup">Exportar cola de envío</button></div>` : ''}
     ${lastSale ? `<div class="notice success">Venta ${String(lastSale.seq).padStart(4, '0')} registrada. <button class="quiet" data-action="last-sale">Ver comprobante</button></div>` : ''}
@@ -147,7 +148,7 @@ export function cashPage(shift, summary) {
     <section class="card section"><h2>Cierre</h2>
       <p>Contá el efectivo. El cierre se confirma cuando se envían todas las operaciones.</p>
       ${shift.error ? `<p class="notice failure">${esc(shift.error)}</p>` : ''}
-      ${shift.pendingClose ? '<p class="notice">Cierre pendiente de sincronización.</p>' : ''}
+      ${shift.pendingClose ? '<p class="notice">Cierre pendiente de sincronización. <button class="quiet" data-action="last-close">Ver comprobante de cierre</button></p>' : ''}
       <div class="button-row"><button class="primary" data-action="close"${disabled}>Contar y cerrar turno</button>
       <button class="secondary" data-action="retry-sync">Sincronizar ahora</button><button class="quiet" data-action="backup">Exportar operaciones pendientes</button></div></section>`;
 }
@@ -202,6 +203,54 @@ export function closingDetails(closing) {
   }
   return `<dl class="ledger">${[['Efectivo esperado', closing.expected], ['Efectivo contado', closing.countedCash], ['Diferencia', closing.difference]]
     .map(([name, value]) => `<div><dt>${name}</dt><dd>${brl(value)}</dd></div>`).join('')}</dl>${closing.reason ? `<p>${esc(closing.reason)}</p>` : ''}`;
+}
+// Only display a receipt after the count has been durably queued or acknowledged.
+export function closeReceiptFor(register, uid, id) {
+  if (!uid) return null;
+  const active = register?.shift;
+  if (active?.uid === uid && active.pendingClose && active.closing && (!id || active.id === id))
+    return { shift: active, synced: false };
+  const closed = register?.lastClose;
+  if (closed?.uid === uid && closed.status === 'closed' && closed.closing && (!id || closed.id === id))
+    return { shift: closed, synced: true };
+  return null;
+}
+const receiptAmount = cents => new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
+export function closeReceipt(shift, synced) {
+  const c = shift.closing;
+  const rows = [['Efectivo', c.countedCash, c.expected],
+    ...TERMINAL_METHODS.map(m => [paymentName[m], c.terminal?.[m], c.terminalExpected?.[m]])];
+  // Older cash-only closes have no registered POSnet counts; do not present them as zeros.
+  const complete = rows.every(([, declared, expected]) => Number.isInteger(declared) && Number.isInteger(expected));
+  const differs = rows.some(([, declared, expected]) => Number.isInteger(declared) && Number.isInteger(expected) && declared !== expected);
+  const result = differs ? 'Hay diferencias para revisar' : complete ? 'Los cuatro medios cuadran' : 'Arqueo de efectivo registrado';
+  const status = synced ? 'Cierre sincronizado' : shift.error ? 'Sincronización bloqueada' : 'Guardado en el dispositivo · pendiente de sincronización';
+  const captured = shift.closingCapturedAt ?? shift.countedAt ?? shift.closedAt;
+  const money = value => Number.isInteger(value) ? receiptAmount(value) : '—';
+  return `<article class="close-receipt" aria-label="Comprobante de cierre">
+    <div class="close-receipt-brand">PEREYRA CO <span>CIERRE DE TURNO</span></div>
+    <header class="close-receipt-header"><strong>${esc(shift.storeName)} · ${esc(shift.terminalName)}</strong>
+      <span>${esc(shift.operator)} · Jornada ${esc(dayLabel(shift.date))}</span>
+      ${Number.isFinite(captured) ? '<small>Conteo ' + esc(hour(captured)) + ' (hora de Brasilia)</small>' : ''}
+    </header>
+    <p class="close-receipt-status ${synced ? 'confirmed' : shift.error ? 'blocked' : 'pending'}" role="status">${status}</p>
+    <div class="close-receipt-totals">
+      <div><small>Ventas netas</small><strong>${brl(shift.totals.gross - shift.totals.voided)}</strong></div>
+      <div><small>Fondo inicial</small><strong>${brl(shift.openingCash)}</strong></div>
+    </div>
+    <p class="close-receipt-result ${differs ? 'different' : complete ? 'matched' : ''}">${result}</p>
+    <table class="close-receipt-table" aria-label="Comparación de cierre en reales">
+      <caption>Importes en R$ · Diferencia = declarado − sistema</caption>
+      <thead><tr><th scope="col">Medio</th><th scope="col">Declarado</th><th scope="col">Sistema</th><th scope="col">Diferencia</th></tr></thead>
+      <tbody>${rows.map(([name, declared, expected]) => {
+        const diff = Number.isInteger(declared) && Number.isInteger(expected) ? declared - expected : null;
+        return `<tr><th scope="row">${name}</th><td>${money(declared)}</td><td>${money(expected)}</td><td class="${diff === null ? '' : diff === 0 ? 'matched' : 'different'}">${diff === null ? '—' : diff === 0 ? '0,00' : (diff > 0 ? '+' : '−') + receiptAmount(Math.abs(diff))}</td></tr>`;
+      }).join('')}</tbody>
+    </table>
+    <small class="close-receipt-legend">+ Sobrante · − Faltante · — Sin conteo</small>
+    ${c.reason ? '<p class="close-receipt-note"><strong>Observación:</strong> ' + esc(c.reason) + '</p>' : ''}
+    <small class="close-receipt-ref">Ref. turno ${esc(shift.id?.slice(0, 12))}</small>
+  </article>`;
 }
 export function receipt(event, shift, synced) {
   return `<p>${esc(shift.storeName)} · ${esc(shift.terminalName)} · ${dayLabel(shift.date)}</p>
