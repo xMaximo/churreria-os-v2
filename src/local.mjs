@@ -186,7 +186,7 @@ export function queue(uid, payload) {
     delete shift.stock;
     delete shift.openingStock;
     Object.assign(shift, { totals, nextSeq: shift.nextSeq + 1 });
-    if (closing) Object.assign(shift, { pendingClose: true, closing });
+    if (closing) Object.assign(shift, { pendingClose: true, closing, closingCapturedAt: raw.capturedAt });
     if (kind === 'sale') {
       current.draft = null;
       current.revision++;

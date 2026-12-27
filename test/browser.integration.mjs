@@ -20,7 +20,10 @@ async function exercise(browserType, device, store, terminal, offline) {
     await storeSelect.selectOption(store);
     assert.deepEqual(await storeSelect.locator('option').allTextContents(), ['Cachoeira', 'Carro de choripán', 'Carrito de playa Milli', 'Carrito de playa Maxi', 'Ponta das Canas', 'Ingleses']);
     await page.locator('select[name=terminalId]').selectOption(terminal);
-    await page.getByRole('button', { name: 'Abrir turno', exact: true }).click();
+    await page.getByLabel('Efectivo recibido y contado').fill('0');
+    const opened = page.waitForResponse(response => response.url().endsWith('/api/startShift') && response.ok());
+    await page.getByRole('button', { name: 'Confirmar efectivo y abrir turno', exact: true }).click();
+    const shiftId = (await (await opened).json()).result.id;
     await page.getByRole('heading', { name: 'Nueva venta' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (offline) {
@@ -52,6 +55,12 @@ async function exercise(browserType, device, store, terminal, offline) {
     await page.getByLabel('Efectivo contado').fill('5,00');
     for (const method of ['Crédito', 'Débito', 'Pix']) await page.getByRole('dialog').getByLabel(method, { exact: true }).fill('0');
     await page.getByRole('button', { name: 'Confirmar cierre' }).click();
+    const receipt = page.getByRole('article', { name: 'Comprobante de cierre' });
+    await receipt.waitFor();
+    assert.equal(await receipt.getByRole('row').count(), 5);
+    assert.match(await receipt.innerText(), /−10,00/);
+    assert.equal(await receipt.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    if (offline) await receipt.getByText('Guardado en el dispositivo · pendiente de sincronización').waitFor();
     await page.getByRole('button', { name: 'Aceptar' }).click();
     let lostReply = false;
     if (offline && browserType === chromium) {
@@ -68,16 +77,23 @@ async function exercise(browserType, device, store, terminal, offline) {
       await page.getByText('2 pendientes', { exact: true }).waitFor();
       await page.reload();
       await page.getByText('Cierre registrado en este dispositivo.', { exact: false }).waitFor();
+      await page.getByRole('button', { name: 'Ver comprobante de cierre' }).click();
+      await receipt.getByText('Guardado en el dispositivo · pendiente de sincronización').waitFor();
       await context.setOffline(false);
+      await receipt.getByText('Cierre sincronizado', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Aceptar' }).click();
     }
     await page.getByText('Turno anterior cerrado y sincronizado.', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Ver cierre', exact: true }).click();
+    await receipt.getByText('Cierre sincronizado', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Aceptar' }).click();
     if (offline && browserType === chromium) assert.equal(lostReply, true);
     await page.getByRole('button', { name: 'Administración' }).click();
     await page.getByRole('heading', { name: 'Resultados por local' }).waitFor();
-    assert.equal(await page.locator('.report-table tbody tr').count(), 2);
+    assert.equal(await page.locator('.report-table tbody tr').count(), 6);
     const storeName = store === 'cachoeira' ? 'Cachoeira' : 'Ingleses';
     await page.getByRole('button', { name: storeName }).click();
-    await page.locator('#admin-detail li').filter({ hasText: { 'caixa-android': 'Caja Android', 'caixa-tablet': 'Caja Tablet', 'caixa-iphone': 'Caja iPhone' }[terminal] }).getByRole('button', { name: 'Ver operaciones' }).click();
+    await page.locator(`#admin-detail [data-action="admin-events"][data-id="${shiftId}"]`).click();
     await page.getByRole('button', { name: 'Cierre', exact: true }).waitFor();
     assert.equal(await page.locator('table').getByRole('button', { name: 'Venta', exact: true }).count(), 1);
   } catch (error) {
